@@ -96,6 +96,33 @@
   #codigo { flex:1; min-width:0; text-align:center; text-transform:uppercase; letter-spacing:6px; font:bold 18px monospace; padding:8px; border-radius:6px; border:2px solid #fff8; background:#fff; color:#10233f; user-select:text; -webkit-user-select:text; }
   #status { min-height:20px; font-weight:bold; color:var(--destaque); max-width:420px; }
   .meutime { min-width:180px; align-self:center; }
+  /* Botões de fliperama: volume, ícone e afundam ao toque */
+  #chute, #passe, #carrinho { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; z-index:1;
+    border:3px solid #ffffffd9; color:#fff; letter-spacing:.5px; text-transform:uppercase; text-shadow:0 2px 2px #0009;
+    box-shadow:0 6px 0 #00000080, 0 8px 14px #0006, inset 0 -8px 12px #0005, inset 0 5px 8px #fff6; transition:transform .05s, box-shadow .05s; }
+  #chute { background:radial-gradient(circle at 35% 28%,#ffe98a,#f2a81d 55%,#c56a05); font-size:15px; }
+  #passe { background:radial-gradient(circle at 35% 28%,#8fd0ff,#2478e0 55%,#0f468f); font-size:13px; }
+  #carrinho { background:radial-gradient(circle at 35% 28%,#ffab7a,#e4472a 55%,#93200f); font-size:10px; }
+  #chute::after, #passe::after, #carrinho::after { content:""; position:absolute; inset:-9px; border-radius:50%; } /* área de toque maior */
+  #chute.apertado, #passe.apertado, #carrinho.apertado { transform:translateY(5px) scale(.95); filter:brightness(1.2);
+    box-shadow:0 1px 0 #00000080, 0 0 18px #fff9, inset 0 -5px 10px #0005; }
+  #chute svg, #passe svg, #carrinho svg { width:34%; height:34%; fill:none; stroke:#fff; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; pointer-events:none; filter:drop-shadow(0 2px 1px #0008); }
+  #base { background:radial-gradient(circle,#0000 0 30%,#0b1f3acc 31% 62%,#0b1f3a99); border:3px solid #ffffffb3; box-shadow:0 4px 14px #0007, inset 0 0 14px #0008; z-index:1; }
+  #base::before { content:""; position:absolute; inset:-28px; border-radius:50%; }
+  #pino { left:32px; top:32px; width:50px; height:50px; pointer-events:none; background:radial-gradient(circle at 35% 28%,#fff,#b9c4d8 60%,#77839c); box-shadow:0 5px 9px #000a; }
+  #forca { height:14px; border:2px solid #fff; border-radius:8px; overflow:hidden; background:linear-gradient(90deg,#000a 0 45%,#22a050 45% 75%,#000a 75% 84%,#d02a1e 84%); }
+  #forca i { background:#ffffffc7; }
+  #menu button:active, #telaPausa button:active, #pausa:active, #denovo:active { transform:translateY(2px) scale(.97); filter:brightness(1.25); }
+  #pausa { border:2px solid #ffffff80; border-radius:8px; touch-action:manipulation; }
+  @media (max-width: 374px) {
+    #base { left:12px; width:108px; height:108px; }
+    #pino { left:26px; top:26px; }
+    #chute { right:12px; width:86px; height:86px; }
+    #passe, #carrinho { right:110px; }
+    #passe { width:70px; height:70px; }
+    #carrinho { width:64px; height:64px; }
+    #forca { right:12px; width:86px; }
+  }
 </style>
 </head>
 <body>
@@ -120,9 +147,9 @@
 </div>
 <div id="base"><div id="pino"></div></div>
 <div id="forca"><i></i></div>
-<button id="carrinho">Carrinho</button>
-<button id="passe">Passar</button>
-<button id="chute">Chutar</button>
+<button id="carrinho"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l6 5 6 1 6-4M9 13l-3 6M3 20h18"/></svg>Carrinho</button>
+<button id="passe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg>Passar</button>
+<button id="chute"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="11" r="6"/><path d="M2 17l5-2M3 11h4M5 21l5-3"/></svg>Chutar</button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -139,7 +166,7 @@ const CFG = Object.freeze({
   velocidade: 9, corrida: 13, alcance: 1.4, folgaPosse: 0.6,
   chuteMin: 12, chuteMax: 32, cargaSeg: 0.9, passo: 1 / 60,
   // Goleiro: aumente a velocidade ou reduza a reação para dificultar
-  golVel: 4, golReacao: 0.35, golAlcance: 0.8, golAltura: 2.7,
+  golVel: 5, golReacao: 0.28, golAlcance: 1, golAltura: 2.7,
   // Os valores dos rivais ficam em Dificuldade
   desarmeVoce: 0.35
 });
@@ -151,16 +178,16 @@ class Entrada {
     this.toque = { x: 0, z: 0 };
     this.chutando = { tecla: false, botao: false };
 
-    this.carrinhoPedido = false;
-    document.getElementById("carrinho").addEventListener("pointerdown", () => this.carrinhoPedido = true);
-    this.passePedido = false;
-    document.getElementById("passe").addEventListener("pointerdown", () => this.passePedido = true);
+    this.carrinhoPedido = this.passePedido = false;
+    this.pulso = false; // guarda um toque mais rápido que um quadro
+    Entrada.ligarBotao(document.getElementById("carrinho"), () => this.carrinhoPedido = true);
+    Entrada.ligarBotao(document.getElementById("passe"), () => this.passePedido = true);
 
     addEventListener("keydown", e => {
       if (e.code === "KeyE" && !e.repeat) this.passePedido = true;
       if (e.code === "KeyQ" && !e.repeat) this.carrinhoPedido = true;
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
-      if (e.code === "Space") this.chutando.tecla = true;
+      if (e.code === "Space") this.chutando.tecla = this.pulso = true;
       this.teclas.add(e.code);
     });
     addEventListener("keyup", e => {
@@ -169,24 +196,48 @@ class Entrada {
     });
     addEventListener("blur", () => this.limpar());
 
+    let dedo = null; // o direcional segue um único dedo; os botões usam os outros
     const mover = e => {
-      if (!base.hasPointerCapture(e.pointerId)) return;
+      if (e.pointerId !== dedo) return;
       const r = base.getBoundingClientRect();
-      let x = (e.clientX - r.left - r.width / 2) / 45;
-      let z = (e.clientY - r.top - r.height / 2) / 45;
-      const n = Math.max(1, Math.hypot(x, z));
-      this.toque = { x: x / n, z: z / n };
-      pino.style.transform = `translate(${this.toque.x * 35}px, ${this.toque.z * 35}px)`;
+      const x = (e.clientX - r.left - r.width / 2) / 40, z = (e.clientY - r.top - r.height / 2) / 40;
+      const forca = Math.hypot(x, z), n = Math.max(1, forca);
+      this.toque = forca < 0.18 ? { x: 0, z: 0 } : { x: x / n, z: z / n }; // zona morta
+      pino.style.transform = `translate(${this.toque.x * 36}px, ${this.toque.z * 36}px)`;
     };
-    const soltar = () => { this.toque = { x: 0, z: 0 }; pino.style.transform = ""; };
-    base.addEventListener("pointerdown", e => { base.setPointerCapture(e.pointerId); mover(e); });
+    const soltar = e => {
+      if (e.pointerId !== dedo) return;
+      dedo = null;
+      this.toque = { x: 0, z: 0 };
+      pino.style.transform = "";
+    };
+    base.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      dedo = e.pointerId;
+      try { base.setPointerCapture(dedo); } catch (_) { /* segue sem captura */ }
+      mover(e);
+    });
     base.addEventListener("pointermove", mover);
-    base.addEventListener("lostpointercapture", soltar);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(t => base.addEventListener(t, soltar));
 
-    botao.addEventListener("pointerdown", e => { botao.setPointerCapture(e.pointerId); this.chutando.botao = true; });
-    botao.addEventListener("lostpointercapture", () => this.chutando.botao = false);
+    Entrada.ligarBotao(botao, () => this.chutando.botao = this.pulso = true, () => this.chutando.botao = false);
   }
-  limpar() { this.teclas.clear(); this.chutando.tecla = false; }
+  /** Botão de toque: reage ao encostar o dedo e nunca fica preso. */
+  static ligarBotao(el, apertar, soltar = () => {}) {
+    el.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* segue sem captura */ }
+      el.classList.add("apertado");
+      if (navigator.vibrate) navigator.vibrate(12);
+      apertar();
+    });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(t => el.addEventListener(t, () => {
+      el.classList.remove("apertado");
+      soltar();
+    }));
+    el.addEventListener("contextmenu", e => e.preventDefault());
+  }
+  limpar() { this.teclas.clear(); this.chutando.tecla = this.chutando.botao = this.pulso = false; }
   eixo(neg, pos) {
     return (pos.some(k => this.teclas.has(k)) ? 1 : 0) - (neg.some(k => this.teclas.has(k)) ? 1 : 0);
   }
@@ -211,7 +262,8 @@ class Entrada {
     this.carrinhoPedido = false;
     return pedido;
   }
-  get chute() { return this.chutando.tecla || this.chutando.botao; }
+  get chute() { return this.chutando.tecla || this.chutando.botao || this.pulso; }
+  fimDoPasso() { this.pulso = false; }
 }
 
 /** Bola em pixel art (16x16), com gomos fora do centro para mostrar o giro. */
@@ -624,7 +676,7 @@ class Jogador {
     this.levantar();
     this.carga = 0;
   }
-  levantar() { this.carrinho = 0; this.caido = 0; this.recarga = 0; this.julgado = false; this.comemora = false; }
+  levantar() { this.carrinho = 0; this.caido = 0; this.recarga = 0; this.pendente = null; this.julgado = false; this.comemora = false; }
   /** Deslize na direção em que está virado. Retorna true se começou. */
   darCarrinho() {
     if (this.recarga > 0 || this.atordoado > 0) return false;
@@ -677,19 +729,37 @@ class Jogador {
     bola.vel.x = (alvo.x - bola.pos.x) * 12;
     bola.vel.z = (alvo.z - bola.pos.z) * 12;
   }
+  /** Bola ao alcance do pé (quem está conduzindo alcança um pouco mais). */
+  dominio(bola) { return this.alcanca(bola, this.temBola ? CFG.folgaPosse : 0.2); }
   chutar(dt, entrada, bola) {
     if (entrada.chute) {
       this.carga = Math.min(1, this.carga + dt / CFG.cargaSeg);
+      this.pendente = null;
       return;
     }
-    if (this.carga > 0 && this.atordoado === 0 && this.alcanca(bola)) {
-      const potencia = THREE.MathUtils.lerp(CFG.chuteMin, CFG.chuteMax, this.carga);
-      bola.vel.copy(this.mira(bola)).multiplyScalar(potencia);
-      bola.vel.y = 2 + this.carga * 6;
-      bola.bloqueio = 0.35;
-      this.animChute = 0.25;
+    if (this.carga > 0) {
+      this.pendente = { carga: this.carga, prazo: 0.2 }; // tolera soltar um instante antes da bola
+      this.carga = 0;
     }
-    this.carga = 0;
+    if (!this.pendente) return;
+    if (this.atordoado === 0 && this.dominio(bola)) this.disparar(bola, this.pendente.carga, entrada.correndo);
+    else if ((this.pendente.prazo -= dt) > 0) return;
+    this.pendente = null;
+  }
+  /** Força demais, distância, marcação e corrida tiram a pontaria. */
+  disparar(bola, carga, correndo) {
+    const excesso = Math.max(0, carga - 0.75) * 4; // 0 até 75% da barra, 1 no máximo
+    const distanciaGol = Math.abs((this.inicio.olhar || 1) * CFG.meioComp - bola.pos.x);
+    const erro = (Math.random() * 2 - 1) *
+      (0.03 + excesso * 0.24 + distanciaGol * 0.002 + (this.pressionado ? 0.08 : 0) + (correndo ? 0.03 : 0));
+    const d = this.mira(bola);
+    const cos = Math.cos(erro), sen = Math.sin(erro);
+    const potencia = THREE.MathUtils.lerp(CFG.chuteMin, CFG.chuteMax, carga);
+    bola.vel.set((d.x * cos - d.z * sen) * potencia,
+      2 + carga * 5 + excesso * (3 + Math.random() * 5), // chute estourado sobe demais
+      (d.x * sen + d.z * cos) * potencia);
+    bola.bloqueio = 0.35;
+    this.animChute = 0.25;
   }
   /** Ajuda de mira: chute para a frente vai no canto do gol rival. */
   mira(bola) {
@@ -759,7 +829,7 @@ class Time {
   }
   /** Passa para onde o direcional aponta; sem a bola, troca para o mais próximo dela. */
   passar(bola) {
-    if (this.ativo.atordoado > 0 || !this.ativo.alcanca(bola)) {
+    if (this.ativo.atordoado > 0 || !this.ativo.dominio(bola)) {
       this.selecionar(this.colegas.sort((a, b) => distancia(a, bola.pos) - distancia(b, bola.pos))[0]);
       return;
     }
@@ -788,7 +858,15 @@ class Time {
   }
   atualizar(dt, entrada, bola) {
     this.esperaPasse = Math.max(0, this.esperaPasse - dt);
-    if (entrada.consumirPasse()) this.passar(bola);
+    if (entrada.consumirPasse()) this.passeEspera = 0.25;
+    if (this.passeEspera > 0) {
+      this.passeEspera -= dt;
+      // Passa assim que a bola chegar ao pé; longe dela, troca de jogador na hora
+      if (this.ativo.dominio(bola) || this.passeEspera <= 0 || distancia(this.ativo, bola.pos) > 3.5) {
+        this.passar(bola);
+        this.passeEspera = 0;
+      }
+    }
     // Troca automática quando a bola chega a um colega
     const recebeu = bola.bloqueio === 0 && this.colegas.find(j => j.alcanca(bola));
     if (recebeu && !this.ativo.alcanca(bola)) this.selecionar(recebeu);
@@ -835,7 +913,7 @@ class Dificuldade {
   get erroMira() { return this.entre(1.4, 0.8); }      // x largura do gol
   get goleiro() {
     if (this.fixa) return { vel: CFG.golVel, reacao: CFG.golReacao, alcance: CFG.golAlcance };
-    return { vel: this.entre(3.5, 5), reacao: this.entre(0.4, 0.28), alcance: this.entre(0.7, 0.9) };
+    return { vel: this.entre(4.4, 5.8), reacao: this.entre(0.32, 0.22), alcance: this.entre(0.9, 1.1) };
   }
 }
 
@@ -1190,17 +1268,20 @@ class EntradaRemota {
   constructor() { this.reiniciar(); }
   reiniciar() {
     this.direcao = { x: 0, z: 0 };
-    this.correndo = this.chute = false;
+    this.correndo = this.segura = this.pulso = false;
     this.passes = this.carrinhos = this.passesUsados = this.carrinhosUsados = 0;
   }
   receber(m) {
     const x = numero(m.x, -1, 1), z = numero(m.z, -1, 1), n = Math.max(1, Math.hypot(x, z));
     this.direcao = { x: x / n, z: z / n };
     this.correndo = m.r === true;
-    this.chute = m.k === true;
+    this.segura = m.k === true;
+    if (this.segura) this.pulso = true;
     this.passes = numero(m.p, 0, 1e9);
     this.carrinhos = numero(m.c, 0, 1e9);
   }
+  get chute() { return this.segura || this.pulso; }
+  fimDoPasso() { this.pulso = false; }
   consumirPasse() { const novo = this.passes > this.passesUsados; this.passesUsados = this.passes; return novo; }
   consumirCarrinho() { const novo = this.carrinhos > this.carrinhosUsados; this.carrinhosUsados = this.carrinhos; return novo; }
   limpar() {}
@@ -2263,13 +2344,17 @@ class Partida {
     const d = this.entrada.direcao;
     if (this.entrada.consumirPasse()) this.pedidos.passes++;
     if (this.entrada.consumirCarrinho()) this.pedidos.carrinhos++;
-    this.envio += dt;
-    if (this.envio >= 1 / 30) {
+    const livre = !this.pausado;
+    const comando = { t: "in", x: livre ? arredondar(d.x) : 0, z: livre ? arredondar(d.z) : 0,
+      r: livre && this.entrada.correndo, k: livre && this.entrada.chute, p: this.pedidos.passes, c: this.pedidos.carrinhos };
+    const botoes = `${comando.k}${comando.p}${comando.c}`;
+    // Botões vão na hora; o direcional, 30 vezes por segundo
+    if ((this.envio += dt) >= 1 / 30 || botoes !== this.botoesEnviados) {
       this.envio = 0;
-      const livre = !this.pausado;
-      this.rede.enviar({ t: "in", x: livre ? arredondar(d.x) : 0, z: livre ? arredondar(d.z) : 0,
-        r: livre && this.entrada.correndo, k: livre && this.entrada.chute, p: this.pedidos.passes, c: this.pedidos.carrinhos });
+      this.botoesEnviados = botoes;
+      this.rede.enviar(comando);
     }
+    this.entrada.fimDoPasso();
     const e = this.estado;
     if (!e || !Array.isArray(e.j) || !Array.isArray(e.b)) return;
     const k = Math.min(1, dt * 18);
@@ -2516,6 +2601,8 @@ class Partida {
     if (this.bola.quicou) this.som.quique(this.chuva.ativa);
     if (this.bola.bateuTrave) { this.som.trave(); this.cinegrafista.tremer(0.7); }
     this.bola.quicou = this.bola.bateuTrave = false;
+    this.entrada.fimDoPasso();
+    this.remoto.fimDoPasso();
   }
   jogar(dt) {
     this.bola.atualizar(dt);
@@ -2543,6 +2630,7 @@ class Partida {
   comandar(dt, { time, entrada }, adversario) {
     if (entrada.consumirCarrinho() && !time.ativo.temBola) time.ativo.darCarrinho();
     time.trocarSeLonge(dt, this.bola, adversario.jogadores.some(j => j.temBola));
+    time.ativo.pressionado = adversario.jogadores.some(j => distancia(j, time.ativo.malha.position) < 2.5);
     time.atualizar(dt, entrada, this.bola);
   }
   /** Gol, lateral, escanteio ou tiro de meta. */
