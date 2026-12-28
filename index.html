@@ -1,0 +1,2699 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Futebol 3D</title>
+<style>
+  :root { color-scheme: light; --painel:#10233f; --texto:#ffffff; --destaque:#ffd23f; }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --painel:#071226; --texto:#eef3ff; --destaque:#ffd23f; }
+  }
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-user-select:none; }
+  body { overflow:hidden; font-family:"Trebuchet MS",sans-serif; touch-action:none; background:var(--painel); color:var(--texto); }
+  /* Trava rolagem, zoom e "puxar para atualizar" */
+  html, body { position:fixed; inset:0; overflow:hidden; overscroll-behavior:none; -webkit-touch-callout:none; }
+  html, body, canvas, #base, #pino, #chute, #passe, #carrinho { touch-action:none; }
+  canvas { display:block; }
+  canvas { image-rendering:pixelated; }
+  #placar { position:fixed; top:calc(8px + env(safe-area-inset-top)); left:8px; right:8px; display:flex; justify-content:space-between; align-items:flex-start;
+    font:bold 13px "Courier New",monospace; color:#fff; text-shadow:2px 2px 0 #000; pointer-events:none; }
+  .time { display:flex; gap:6px; align-items:center; }
+  .time b { font-size:32px; color:#ffd23f; }
+  .escudo { width:36px; height:36px; }
+  #relogio { display:flex; gap:6px; align-items:center; text-align:right; }
+  #pizza { width:30px; height:30px; border-radius:50%; border:2px solid #000; background:#ffd23f; }
+  #nivel { width:74px; height:7px; border:1px solid #fff; background:#0008; margin-top:2px; }
+  #nivel i { display:block; height:100%; width:50%; background:#e8452c; }
+  #aviso { position:fixed; top:30%; width:100%; text-align:center; font-size:56px; font-weight:bold;
+    color:var(--destaque); text-shadow:0 3px 0 var(--painel); pointer-events:none; }
+  #base, #chute, #passe, #carrinho { position:fixed; bottom:calc(24px + env(safe-area-inset-bottom)); border-radius:50%; }
+  #base { left:24px; width:120px; height:120px; background:#0005; border:2px solid #fff8; }
+  #pino { position:absolute; left:33px; top:33px; width:50px; height:50px; border-radius:50%; background:#fffc; }
+  #chute { right:24px; width:96px; height:96px; border:0; background:var(--destaque); color:#10233f; font:bold 18px "Trebuchet MS",sans-serif; }
+  #passe { right:136px; width:80px; height:80px; border:0; background:#fff; color:#10233f; font:bold 16px "Trebuchet MS",sans-serif; }
+  #info { position:fixed; top:calc(30% + 70px); width:100%; text-align:center; font-weight:bold; color:#fff; text-shadow:0 2px 3px #000; pointer-events:none; }
+  #denovo { display:none; position:fixed; top:55%; left:50%; transform:translateX(-50%); padding:14px 24px; border:0; background:var(--destaque); color:#10233f; font:bold 18px "Trebuchet MS",sans-serif; }
+  #pausa { position:fixed; z-index:1; top:calc(64px + env(safe-area-inset-top)); right:12px; min-width:44px; height:36px; padding:0 10px; border:0; background:var(--painel); color:var(--texto); font:bold 14px "Trebuchet MS",sans-serif; }
+  #radar { position:fixed; top:calc(52px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%); width:108px; height:72px; pointer-events:none; }
+  #carrinho { right:136px; bottom:calc(116px + env(safe-area-inset-bottom)); width:72px; height:72px; border:0; background:#e8622c; color:#fff; font:bold 13px "Trebuchet MS",sans-serif; }
+  #clima { width:80px; height:7px; margin:3px auto 0; border:1px solid #fff; background:#0008; }
+  #clima i { display:block; height:100%; width:0; background:#ff7a1a; }
+  #forca { position:fixed; right:24px; bottom:calc(130px + env(safe-area-inset-bottom)); width:96px; height:10px; background:#0006; }
+  #forca i { display:block; height:100%; width:0; background:var(--destaque); }
+  #ajuda { position:fixed; top:calc(108px + env(safe-area-inset-top)); right:12px; font-size:12px; text-align:right; color:#fff; }
+  @media (pointer: coarse) { #ajuda { display:none; } }
+  /* --tela é a altura da área do jogo, calculada no redimensionamento */
+  :root { --tela:100vh; }
+  #aviso { top:calc(var(--tela) * 0.28); font-size:40px; }
+  #info { top:calc(var(--tela) * 0.28 + 50px); font-size:14px; }
+  #radar { top:calc(var(--tela) - 66px); width:90px; height:60px; opacity:0.85; }
+  @media (orientation: portrait) {
+    body > canvas:not(#radar) { border-bottom:4px solid var(--destaque); }
+    #pausa { top:calc(var(--tela) + 14px); }
+    #ajuda { top:calc(var(--tela) + 60px); }
+  }
+  #menu, #telaPausa { position:fixed; inset:0; z-index:3; display:none; flex-direction:column; align-items:center; justify-content:safe center; gap:10px;
+    padding:14px; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; color:#fff; text-align:center;
+    background:repeating-linear-gradient(115deg,#ffffff08 0 40px,transparent 40px 80px), linear-gradient(160deg,#14532d,#0b1f3a 65%); }
+  #telaPausa { background:#0b1f3ae6; }
+  #menu button, #telaPausa button { font:bold 14px "Trebuchet MS",sans-serif; color:#fff; background:#ffffff14; border:2px solid #ffffff40; border-radius:6px; padding:9px 14px; touch-action:manipulation; }
+  #menu .principal, #telaPausa .principal { width:min(280px,100%); padding:13px; font-size:18px; letter-spacing:1px; background:var(--destaque); border-color:var(--destaque); color:#10233f; box-shadow:0 4px 0 #0007; }
+  #menu .item, #telaPausa .item { width:min(280px,100%); }
+  #menu .rodape { display:flex; gap:10px; width:min(420px,100%); }
+  #menu .rodape button { flex:1; }
+  #menu h2, #telaPausa h2 { font-size:20px; letter-spacing:2px; border-bottom:3px solid var(--destaque); padding-bottom:4px; }
+  .logo h1 { font:italic 900 40px/0.95 "Trebuchet MS",sans-serif; color:var(--destaque); text-shadow:3px 3px 0 #000; }
+  .logo small { font-weight:bold; letter-spacing:4px; }
+  .logo { margin-bottom:8px; }
+  .confronto { display:flex; align-items:center; gap:8px; width:min(480px,100%); }
+  .confronto i { font:italic 900 22px "Trebuchet MS",sans-serif; color:var(--destaque); }
+  .cartao { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:6px; padding:8px 4px; background:#0006; border-top:4px solid var(--destaque); }
+  .cartao small { letter-spacing:2px; }
+  .cartao b { font-size:13px; min-height:34px; display:flex; align-items:center; }
+  .vitrine { display:flex; align-items:center; gap:4px; height:84px; }
+  .vitrine canvas[data-escudo] { width:60px; height:60px; }
+  .vitrine canvas[data-atleta] { width:60px; height:80px; }
+  .setas { display:flex; gap:10px; }
+  #menu .linha { width:min(480px,100%); background:#0005; padding:6px; border-radius:6px; }
+  .linha span { display:block; font-size:11px; letter-spacing:2px; text-transform:uppercase; margin-bottom:4px; color:var(--destaque); }
+  .linha div { display:flex; flex-wrap:wrap; justify-content:center; gap:5px; }
+  #menu .linha button { padding:7px 10px; font-size:13px; }
+  #menu .linha button[aria-pressed="true"] { background:#fff; border-color:#fff; color:#10233f; }
+  #menu dl { display:grid; grid-template-columns:auto auto; gap:8px 16px; text-align:left; font-size:14px; }
+  #menu dt { font-weight:bold; color:var(--destaque); }
+  @media (orientation: landscape) and (max-height: 500px) {
+    #menu { gap:6px; padding:6px; }
+    .logo h1 { font-size:28px; }
+    .vitrine { height:64px; }
+    .vitrine canvas[data-escudo] { width:46px; height:46px; }
+    .vitrine canvas[data-atleta] { width:45px; height:60px; }
+    #menu .principal { padding:9px; }
+    #menu .linha { display:flex; align-items:center; gap:8px; padding:4px 8px; }
+    .linha span { width:80px; margin:0; }
+    .linha div { flex:1; }
+  }
+  #codigo { flex:1; min-width:0; text-align:center; text-transform:uppercase; letter-spacing:6px; font:bold 18px monospace; padding:8px; border-radius:6px; border:2px solid #fff8; background:#fff; color:#10233f; user-select:text; -webkit-user-select:text; }
+  #status { min-height:20px; font-weight:bold; color:var(--destaque); max-width:420px; }
+  .meutime { min-width:180px; align-self:center; }
+</style>
+</head>
+<body>
+<div id="placar">
+  <div class="time"><canvas class="escudo" id="escudoCasa" width="64" height="64"></canvas><b id="golsCasa">0</b><span id="siglaCasa"></span></div>
+  <div id="relogio"><span><span id="periodo">1ºT</span><br><span id="minutos">00:00</span></span><span id="pizza"></span></div>
+  <div><div class="time"><span id="siglaFora"></span><b id="golsFora">0</b><canvas class="escudo" id="escudoFora" width="64" height="64"></canvas></div><div id="nivel"><i></i></div></div>
+</div>
+<div id="ajuda">WASD ou setas: mover<br>Shift: correr<br>Espaço: segure e solte para chutar<br>E: passar ou trocar de jogador<br>Q: carrinho<br>P: pausar</div>
+<div id="aviso"></div>
+<button id="pausa">Pausar</button>
+<canvas id="radar" width="264" height="176"></canvas>
+<div id="info"></div>
+<div style="position:fixed;top:calc(46px + env(safe-area-inset-top));left:12px;font:bold 10px monospace;color:#fff;text-shadow:1px 1px 0 #000">CLIMA<div id="clima"><i></i></div></div>
+<button id="denovo">Voltar ao menu</button>
+<div id="menu"></div>
+<div id="telaPausa">
+  <h2>JOGO PAUSADO</h2>
+  <button class="principal" id="continuar">CONTINUAR</button>
+  <button class="item" id="reiniciar">REINICIAR PARTIDA</button>
+  <button class="item" id="sair">MENU PRINCIPAL</button>
+</div>
+<div id="base"><div id="pino"></div></div>
+<div id="forca"><i></i></div>
+<button id="carrinho">Carrinho</button>
+<button id="passe">Passar</button>
+<button id="chute">Chutar</button>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+if (!window.THREE) {
+  document.getElementById("aviso").textContent = "Sem conexão para carregar o jogo";
+  throw new Error("Three.js não carregou");
+}
+
+// Todos os números de ajuste ficam aqui
+const CFG = Object.freeze({
+  meioComp: 30, meiaLarg: 20, golLarg: 8, golAlt: 3, raioBola: 0.35,
+  gravidade: 20, quique: 0.6, atrito: 0.985,
+  velocidade: 9, corrida: 13, alcance: 1.4, folgaPosse: 0.6,
+  chuteMin: 12, chuteMax: 32, cargaSeg: 0.9, passo: 1 / 60,
+  // Goleiro: aumente a velocidade ou reduza a reação para dificultar
+  golVel: 4, golReacao: 0.35, golAlcance: 0.8, golAltura: 2.7,
+  // Os valores dos rivais ficam em Dificuldade
+  desarmeVoce: 0.35
+});
+
+/** Lê teclado e toque e entrega uma intenção única ao jogo. */
+class Entrada {
+  constructor(base, pino, botao) {
+    this.teclas = new Set();
+    this.toque = { x: 0, z: 0 };
+    this.chutando = { tecla: false, botao: false };
+
+    this.carrinhoPedido = false;
+    document.getElementById("carrinho").addEventListener("pointerdown", () => this.carrinhoPedido = true);
+    this.passePedido = false;
+    document.getElementById("passe").addEventListener("pointerdown", () => this.passePedido = true);
+
+    addEventListener("keydown", e => {
+      if (e.code === "KeyE" && !e.repeat) this.passePedido = true;
+      if (e.code === "KeyQ" && !e.repeat) this.carrinhoPedido = true;
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+      if (e.code === "Space") this.chutando.tecla = true;
+      this.teclas.add(e.code);
+    });
+    addEventListener("keyup", e => {
+      if (e.code === "Space") this.chutando.tecla = false;
+      this.teclas.delete(e.code);
+    });
+    addEventListener("blur", () => this.limpar());
+
+    const mover = e => {
+      if (!base.hasPointerCapture(e.pointerId)) return;
+      const r = base.getBoundingClientRect();
+      let x = (e.clientX - r.left - r.width / 2) / 45;
+      let z = (e.clientY - r.top - r.height / 2) / 45;
+      const n = Math.max(1, Math.hypot(x, z));
+      this.toque = { x: x / n, z: z / n };
+      pino.style.transform = `translate(${this.toque.x * 35}px, ${this.toque.z * 35}px)`;
+    };
+    const soltar = () => { this.toque = { x: 0, z: 0 }; pino.style.transform = ""; };
+    base.addEventListener("pointerdown", e => { base.setPointerCapture(e.pointerId); mover(e); });
+    base.addEventListener("pointermove", mover);
+    base.addEventListener("lostpointercapture", soltar);
+
+    botao.addEventListener("pointerdown", e => { botao.setPointerCapture(e.pointerId); this.chutando.botao = true; });
+    botao.addEventListener("lostpointercapture", () => this.chutando.botao = false);
+  }
+  limpar() { this.teclas.clear(); this.chutando.tecla = false; }
+  eixo(neg, pos) {
+    return (pos.some(k => this.teclas.has(k)) ? 1 : 0) - (neg.some(k => this.teclas.has(k)) ? 1 : 0);
+  }
+  get direcao() {
+    let x = this.eixo(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]) + this.toque.x;
+    let z = this.eixo(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]) + this.toque.z;
+    const n = Math.max(1, Math.hypot(x, z));
+    return { x: x / n, z: z / n };
+  }
+  get correndo() {
+    return this.teclas.has("ShiftLeft") || this.teclas.has("ShiftRight") ||
+      Math.hypot(this.toque.x, this.toque.z) > 0.95;
+  }
+  /** O passe vale uma única vez por toque. */
+  consumirPasse() {
+    const pedido = this.passePedido;
+    this.passePedido = false;
+    return pedido;
+  }
+  consumirCarrinho() {
+    const pedido = this.carrinhoPedido;
+    this.carrinhoPedido = false;
+    return pedido;
+  }
+  get chute() { return this.chutando.tecla || this.chutando.botao; }
+}
+
+/** Bola em pixel art (16x16), com gomos fora do centro para mostrar o giro. */
+function texturaBola() {
+  const desenho = [
+    ".....kkkkkk.....",
+    "...kkwwkkwwkk...",
+    "..kwwwkkkkwwwk..",
+    ".kwwwwwkkwwwwwk.",
+    ".kkwwwwwwwwwwkk.",
+    "kkkkwwwwwwwwkkkk",
+    "kkkwwwwkkwwwwkkk",
+    "kwwwwwkkkkwwwwwk",
+    "kwwwwkkkkkkwwwwk",
+    "kwwwwwkkkkwwwssk",
+    "kwwkwwwwwwwwkssk",
+    ".kkkkwwwwwwkkkk.",
+    ".kwkkwwwwsskksk.",
+    "..kwwwkkssssk...",
+    "...kkskkkssk....",
+    ".....kkkkkk....."
+  ];
+  const cores = { k: "#14161c", w: "#ffffff", s: "#b8bfd0" };
+  return texturaPixel(16, 16, g => desenho.forEach((linha, y) => [...linha].forEach((c, x) => {
+    if (!cores[c]) return;
+    g.fillStyle = cores[c];
+    g.fillRect(x, y, 1, 1);
+  })));
+}
+
+/** Física da bola: não sabe nada sobre jogadores ou placar. */
+class Bola {
+  constructor(cena) {
+    this.malha = new THREE.Sprite(new THREE.SpriteMaterial({ map: texturaBola(), alphaTest: 0.5 }));
+    this.malha.center.set(0.5, 0.38);
+    this.malha.scale.set(1.05, 1.05, 1);
+    cena.add(this.malha);
+    this.vel = new THREE.Vector3();
+    this.bloqueio = 0; // impede o domínio logo após o chute
+    this.reiniciar();
+  }
+  get pos() { return this.malha.position; }
+  reiniciar() { this.pos.set(0, CFG.raioBola, 0); this.vel.set(0, 0, 0); this.bloqueio = 0; }
+
+  atualizar(dt) {
+    this.bloqueio = Math.max(0, this.bloqueio - dt);
+    this.vel.y -= CFG.gravidade * dt;
+    this.pos.addScaledVector(this.vel, dt);
+    if (this.pos.y < CFG.raioBola && this.vel.y < -3) this.quicou = true;
+    if (this.pos.y < CFG.raioBola) {
+      this.pos.y = CFG.raioBola;
+      this.vel.y = Math.abs(this.vel.y) > 1 ? -this.vel.y * piso.quique : 0;
+      this.vel.x *= piso.atrito;
+      this.vel.z *= piso.atrito;
+    }
+    // Gira conforme o deslocamento, para o rolamento ser visível
+    this.malha.material.rotation -= (this.vel.x + this.vel.z * 0.6) * dt / (CFG.raioBola * 2);
+  }
+
+  baterNasTraves() {
+    const minimo = CFG.raioBola + 0.12;
+    for (const tx of [-CFG.meioComp, CFG.meioComp]) {
+      for (const tz of [-CFG.golLarg / 2, CFG.golLarg / 2]) {
+        const dx = this.pos.x - tx, dz = this.pos.z - tz, d = Math.hypot(dx, dz);
+        if (d === 0 || d >= minimo || this.pos.y > CFG.golAlt) continue;
+        const nx = dx / d, nz = dz / d, v = this.vel.x * nx + this.vel.z * nz;
+        if (v < -6) this.bateuTrave = true;
+        if (v < 0) { this.vel.x -= 1.7 * v * nx; this.vel.z -= 1.7 * v * nz; }
+        this.pos.x = tx + nx * minimo;
+        this.pos.z = tz + nz * minimo;
+      }
+    }
+  }
+}
+
+/** Sombra simples: muito mais leve que sombras calculadas em tempo real. */
+function criarSombra(raio) {
+  const sombra = new THREE.Mesh(new THREE.CircleGeometry(raio, 16),
+    new THREE.MeshBasicMaterial({ color: 0x04210f, transparent: true, opacity: 0.5, depthWrite: false }));
+  sombra.rotation.x = -Math.PI / 2;
+  sombra.scale.set(1.25, 0.6, 1); // oval e achatada
+  sombra.position.y = 0.04;
+  return sombra;
+}
+
+/** Times de várzea (todos inventados). Para criar outro, basta uma linha. */
+const TIMES = Object.freeze([
+  ["Unidos da Vila F.C.", "UVL", "#ffd23f", "#17171c", "faixa", "#17171c", "#ffd23f"],
+  ["Mandacaru E.C.", "MAN", "#1f8a4c", "#f4f4f8", "listras", "#f4f4f8", "#1f8a4c"],
+  ["Barro Vermelho A.C.", "BVE", "#c4272f", "#f4f4f8", "lisa", "#f4f4f8", "#c4272f"],
+  ["Resenha F.C.", "RES", "#f0761f", "#17171c", "metade", "#17171c", "#f0761f"],
+  ["Só Canela F.C.", "SCN", "#59bce8", "#f4f4f8", "aros", "#17325c", "#59bce8"],
+  ["Amigos do Seu Zé", "ASZ", "#1f4fd1", "#ffd23f", "listras", "#f4f4f8", "#1f4fd1"],
+  ["Fim de Feira S.C.", "FDF", "#f4f4f8", "#7a2e8e", "faixa", "#7a2e8e", "#f4f4f8"],
+  ["Morro Alto A.A.", "MAL", "#6b1f3a", "#8fd3c8", "metade", "#f4f4f8", "#6b1f3a"]
+].map(([nome, sigla, camisa, camisa2, estampa, calcao, meia]) =>
+  Object.freeze({ nome, sigla, camisa, camisa2, estampa, calcao, meia })));
+
+const GOLEIROS = Object.freeze([
+  { camisa: "#9be22d", camisa2: "#9be22d", estampa: "lisa", calcao: "#17171c", meia: "#9be22d" },
+  { camisa: "#ff5fa2", camisa2: "#ff5fa2", estampa: "lisa", calcao: "#17171c", meia: "#ff5fa2" }
+]);
+
+/** Escudo amador: formato, estampa do uniforme, sigla e uma bola. */
+function desenharEscudo(tela, time) {
+  const g = tela.getContext("2d");
+  const contorno = () => {
+    g.beginPath();
+    [[6, 5], [58, 5], [58, 34], [48, 51], [32, 61], [16, 51], [6, 34]]
+      .forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+    g.closePath();
+  };
+  g.clearRect(0, 0, 64, 64);
+  g.save();
+  contorno();
+  g.clip();
+  g.fillStyle = time.camisa; g.fillRect(0, 0, 64, 64);
+  g.fillStyle = g.strokeStyle = time.camisa2;
+  if (time.estampa === "listras") [14, 30, 46].forEach(x => g.fillRect(x, 0, 7, 64));
+  if (time.estampa === "metade") g.fillRect(32, 0, 32, 64);
+  if (time.estampa === "aros") [10, 40].forEach(y => g.fillRect(0, y, 64, 7));
+  if (time.estampa === "faixa") { g.lineWidth = 12; g.beginPath(); g.moveTo(0, 8); g.lineTo(64, 58); g.stroke(); }
+  g.restore();
+  contorno();
+  g.lineWidth = 4; g.strokeStyle = "#111418"; g.stroke();
+  g.fillStyle = "#f4ead0"; g.fillRect(8, 19, 48, 18);
+  g.fillStyle = "#111418"; g.font = "bold 15px sans-serif"; g.textAlign = "center"; g.fillText(time.sigla, 32, 33);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(32, 47, 6, 0, Math.PI * 2); g.fill(); g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = "#111418"; g.beginPath(); g.arc(32, 47, 2.2, 0, Math.PI * 2); g.fill();
+}
+
+/** Desenha um atleta (48x64) com traços arredondados.
+ *  vista: lado, frente ou costas. quadro: 0-7 corrida, 8 parado, 9 chute. */
+function desenharAtleta(g, cores, vista, quadro) {
+  const { camisa, camisaSombra, calcao, meia } = cores;
+  const pele = cores.pele || "#d29a6c", peleSombra = "#a8714a", cabelo = "#24170f", bota = "#17171c", contorno = "#111418";
+  const pecas = [];
+  const linha = (cor, largura, ...pontos) => pecas.push({ cor, largura, pontos });
+  const bola = (cor, x, y, raio) => pecas.push({ cor, raio, pontos: [[x, y]] });
+  const forma = (cor, ...pontos) => pecas.push({ cor, pontos });
+  const fase = quadro < 8 ? quadro / 8 * Math.PI * 2 : 0;
+  const corre = quadro < 8, chute = quadro === 9, carrinho = quadro === 10, festa = quadro === 12;
+  if (vista === "lado" && (quadro === 10 || quadro === 11)) {
+    g.translate(24, 49); g.scale(0.76, 0.76); g.rotate(quadro === 10 ? -1.2 : -1.55); g.translate(-23, -37);
+  }
+  if (vista === "lado" && chute) g.translate(-3, 0); // o pé esticado cabe no quadro
+  const ponta = ([x, y], angulo, tamanho) => [x + Math.sin(angulo) * tamanho, y + Math.cos(angulo) * tamanho];
+
+  if (vista === "lado") {
+    const perna = (f, longe, chutando) => {
+      const quadril = [23, 37];
+      const coxa = carrinho ? (longe ? -0.6 : 0.35) : chutando ? 1.25 : corre ? Math.sin(f) * 0.85 : (longe ? -0.2 : 0.2);
+      const dobra = carrinho ? (longe ? 1.4 : 0) : chutando ? 0.1 : corre ? 0.2 + 1.3 * Math.max(0, Math.cos(f)) : 0.05;
+      const joelho = ponta(quadril, coxa, 11), tornozelo = ponta(joelho, coxa - dobra, 11);
+      linha(longe ? peleSombra : pele, 6.5, quadril, joelho, tornozelo);
+      linha(meia, 6.5, [(joelho[0] + tornozelo[0]) / 2, (joelho[1] + tornozelo[1]) / 2], tornozelo);
+      linha(bota, 5.5, tornozelo, [tornozelo[0] + 4, tornozelo[1] + 1]);
+      linha(calcao, 9, quadril, ponta(quadril, coxa, 6));
+    };
+    const braco = (f, longe) => {
+      const ombro = [25, 23];
+      const a = chute ? (longe ? 1.2 : -1.2) : corre ? -Math.sin(f) * 0.9 : (longe ? 0.15 : -0.1);
+      const cotovelo = ponta(ombro, a, 8), mao = ponta(cotovelo, a + (corre ? 1.3 : 0.25), 7);
+      linha(longe ? peleSombra : pele, 5, ombro, cotovelo, mao);
+      linha(longe ? camisaSombra : camisa, 7, ombro, ponta(ombro, a, 5));
+    };
+    braco(fase + Math.PI, true);
+    perna(fase + Math.PI, true, false);
+    linha(camisa, 15, [23, 35], [26, 23]);
+    linha(camisaSombra, 5, [19, 34], [21, 24]);
+    linha(calcao, 12.5, [23, 35], [23, 38]);
+    const marca = cores.camisa2;
+    if (cores.estampa === "listras") linha(marca, 3, [23, 34], [26, 23]);
+    if (cores.estampa === "metade") linha(marca, 5, [26, 34], [29, 23]);
+    if (cores.estampa === "faixa") linha(marca, 3.5, [21, 25], [28, 33]);
+    if (cores.estampa === "aros") { linha(marca, 2.5, [21, 27], [30, 28]); linha(marca, 2.5, [19, 32], [28, 33]); }
+    perna(fase, false, chute);
+    braco(fase, false);
+    linha(peleSombra, 4, [27, 20], [28, 17]);
+    bola(pele, 29, 12, 6);
+    forma(cabelo, [22, 13], [23, 7], [29, 4], [35, 8], [35, 10], [28, 10], [26, 15]);
+    bola("#000", 32.5, 12, 1);
+  } else {
+    const costas = vista === "costas";
+    [-1, 1].forEach(s => {
+      const f = fase + (s > 0 ? Math.PI : 0);
+      const sobe = corre ? Math.max(0, Math.sin(f)) : 0;
+      const chutando = chute && s > 0;
+      const joelho = [24 + s * 5, 47 - sobe * 3], pe = [24 + s * (chutando ? 8 : 5), 58 - sobe * 8 - (chutando ? 3 : 0)];
+      linha(sobe > 0.5 ? peleSombra : pele, 6.5, [24 + s * 4, 37], joelho, pe);
+      linha(meia, 6.5, [(joelho[0] + pe[0]) / 2, (joelho[1] + pe[1]) / 2], pe);
+      linha(bota, 6.5, pe, [pe[0] + s, pe[1] + 2]);
+      const balanco = corre ? Math.sin(f) * 4 : 0;
+      const cotovelo = [24 + s * 12, festa ? 17 : 30 - balanco / 2], mao = [24 + s * 14, festa ? 7 : 36 - balanco];
+      linha(pele, 5, [24 + s * 9, 24], cotovelo, mao);
+      linha(camisa, 7.5, [24 + s * 8, 23], [24 + s * 11, festa ? 19 : 28 - balanco / 3]);
+    });
+    forma(camisa, [13, 21], [20, 18], [28, 18], [35, 21], [31, 36], [17, 36]);
+    forma(camisaSombra, [29, 19], [35, 21], [31, 36], [27, 36]);
+    const marca = cores.camisa2;
+    if (cores.estampa === "listras") [20, 28].forEach(x => linha(marca, 3, [x, 22], [x, 34]));
+    if (cores.estampa === "metade") forma(marca, [24, 20], [31, 22], [29, 35], [24, 35]);
+    if (cores.estampa === "faixa") linha(marca, 4, [19, 22], [29, 34]);
+    if (cores.estampa === "aros") [25, 31].forEach(y => linha(marca, 2.5, [19, y], [29, y]));
+    forma(calcao, [17, 34], [31, 34], [34, 44], [26, 44], [24, 39], [22, 44], [14, 44]);
+    linha("rgba(0,0,0,0.3)", 2, [28, 36], [30, 42]); // degrau de sombra no calção
+    linha(peleSombra, 4, [24, 17], [24, 20]);
+    bola(pele, 24, 12, 6.5);
+    if (costas) {
+      bola(cabelo, 24, 11, 6.5);
+      linha(cores.camisa === "#f4f4f8" ? cores.camisa2 : "#ffffff", 3, [24, 24], [24, 31]);
+    } else {
+      forma(cabelo, [17, 12], [19, 6], [24, 4], [29, 6], [31, 12], [28, 9], [20, 9]);
+      bola("#000", 21.5, 12.5, 1);
+      bola("#000", 26.5, 12.5, 1);
+    }
+  }
+
+  // Cada peça ganha um contorno fino, o que dá volume ao corpo
+  g.lineCap = g.lineJoin = "round";
+  const tracar = ({ pontos, raio }) => {
+    g.beginPath();
+    if (raio) g.arc(pontos[0][0], pontos[0][1], raio, 0, Math.PI * 2);
+    else pontos.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  };
+  const pintar = (peca, cor, extra) => {
+    tracar(peca);
+    if (peca.largura) {
+      g.strokeStyle = cor; g.lineWidth = peca.largura + extra; g.stroke();
+      return;
+    }
+    if (!peca.raio) g.closePath();
+    if (extra) { g.strokeStyle = cor; g.lineWidth = extra; g.stroke(); }
+    g.fillStyle = cor; g.fill();
+  };
+  pecas.forEach(p => pintar(p, contorno, p.raio === 1 ? 0 : 3)); // silhueta
+  pecas.forEach(p => pintar(p, p.cor, 0));
+  return [contorno, ...pecas.map(p => p.cor)]; // paleta usada no desenho
+}
+
+/** Troca cada pixel pela cor mais próxima da paleta: borda dura e sombra em degraus. */
+function endurecer(g, largura, altura, paleta) {
+  const imagem = g.getImageData(0, 0, largura, altura);
+  if (!imagem) return;
+  const cores = [...new Set(paleta)].filter(c => c[0] === "#").map(c => {
+    const hex = c.length === 4 ? [...c.slice(1)].map(d => d + d).join("") : c.slice(1);
+    return [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+  });
+  const d = imagem.data;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) { d[i + 3] = 0; continue; }
+    let melhor = cores[0], menor = Infinity;
+    for (const c of cores) {
+      const dist = (d[i] - c[0]) ** 2 + (d[i + 1] - c[1]) ** 2 + (d[i + 2] - c[2]) ** 2;
+      if (dist < menor) { menor = dist; melhor = c; }
+    }
+    [d[i], d[i + 1], d[i + 2]] = melhor;
+    d[i + 3] = 255;
+  }
+  g.putImageData(imagem, 0, 0);
+}
+
+function texturaPixel(largura, altura, desenhar) {
+  const tela = document.createElement("canvas");
+  tela.width = largura;
+  tela.height = altura;
+  desenhar(tela.getContext("2d"));
+  const textura = new THREE.CanvasTexture(tela);
+  textura.magFilter = textura.minFilter = THREE.NearestFilter;
+  return textura;
+}
+
+/** Sprite animado. As texturas são criadas uma vez por uniforme. */
+class Aparencia {
+  static cache = new Map();
+  static quadros(uniforme) {
+    const chave = JSON.stringify(uniforme);
+    if (!this.cache.has(chave)) {
+      const sombra = "#" + [1, 3, 5].map(i =>
+        Math.round(parseInt(uniforme.camisa.slice(i, i + 2), 16) * 0.62).toString(16).padStart(2, "0")).join("");
+      const cores = { ...uniforme, camisaSombra: sombra };
+      const conjunto = {};
+      for (const [nome, vista, espelho] of [["direita", "lado", false], ["esquerda", "lado", true], ["frente", "frente"], ["costas", "costas"]]) {
+        conjunto[nome] = Array.from({ length: 13 }, (_, i) => i).map(q => texturaPixel(48, 64, g => {
+          if (espelho) { g.translate(48, 0); g.scale(-1, 1); }
+          const paleta = desenharAtleta(g, cores, vista, q);
+          endurecer(g, 48, 64, paleta);
+        }));
+      }
+      this.cache.set(chave, conjunto);
+    }
+    return this.cache.get(chave);
+  }
+  vestir(uniforme) {
+    this.conjunto = Aparencia.quadros(uniforme);
+    this.material.map = this.conjunto.frente[8];
+  }
+  constructor(uniforme) {
+    this.conjunto = Aparencia.quadros(uniforme);
+    this.material = new THREE.SpriteMaterial({ map: this.conjunto.frente[8], alphaTest: 0.5 });
+    this.sprite = new THREE.Sprite(this.material);
+    this.sprite.center.set(0.5, 0.05);
+    this.sprite.scale.set(3.3, 4.4, 1);
+    this.silhueta = criarSilhueta(this.material.map, 3.3, 4.4, 0.05);
+    this.anterior = null;
+    this.percurso = 0;
+    this.direcao = "frente";
+  }
+  atualizar(dt, posicao, olhar, chutando, mergulho = 0, especial = null) {
+    const a = this.anterior || { x: posicao.x, z: posicao.z };
+    const dx = posicao.x - a.x, dz = posicao.z - a.z, andou = Math.hypot(dx, dz);
+    this.anterior = { x: posicao.x, z: posicao.z };
+    const correndo = dt > 0 && andou < 2 && andou / dt > 0.8; // saltos grandes são reposições
+    const vx = correndo ? dx : olhar.x, vz = correndo ? dz : olhar.z;
+    if (dt > 0) this.direcao = Math.abs(vx) >= Math.abs(vz) * 0.7 ? (vx >= 0 ? "direita" : "esquerda") : (vz > 0 ? "frente" : "costas");
+    if (correndo) this.percurso += andou;
+    const quadro = chutando ? 9 : correndo ? Math.floor(this.percurso * 2.6) % 8 : 8;
+    const lateral = olhar.x >= 0 ? "direita" : "esquerda";
+    const direcao = especial === 12 ? "frente" : especial ? lateral : this.direcao;
+    this.material.map = this.conjunto[direcao][especial || quadro];
+    this.material.rotation = mergulho;
+    this.silhueta.material.map = this.material.map;
+    this.silhueta.position.set(posicao.x, 0.05, posicao.z);
+  }
+}
+
+/** Monta um atleta: sprite e sombra. */
+function criarBoneco(cor) {
+  const malha = new THREE.Group();
+  const aparencia = new Aparencia(cor);
+  malha.add(aparencia.sprite);
+  malha.add(criarSombra(0.75));
+  return { malha, aparencia };
+}
+
+/** Goleiro (lado +1 = gol rival, -1 = seu gol): posiciona, antecipa o chute e espalma. */
+class Goleiro {
+  constructor(cena, lado, cor, ajuste) {
+    this.ajuste = ajuste || (() => ({ vel: CFG.golVel, reacao: CFG.golReacao, alcance: CFG.golAlcance }));
+    this.lado = lado;
+    ({ malha: this.malha, aparencia: this.aparencia } = criarBoneco(cor));
+    cena.add(this.malha);
+    this.x = lado * (CFG.meioComp - 1);
+    this.reiniciar();
+  }
+  reiniciar() {
+    this.malha.position.set(this.x, 0, 0);
+    this.malha.rotation.set(0, -this.lado * Math.PI / 2, 0);
+    this.tempoChute = 0;
+  }
+  /** Retorna true quando faz uma defesa. */
+  atualizar(dt, bola) {
+    const p = this.malha.position, b = bola.pos, v = bola.vel;
+    const chegando = v.x * this.lado > 8 && (this.x - b.x) * this.lado > 0;
+    this.tempoChute = chegando ? this.tempoChute + dt : 0;
+
+    // Fica entre a bola e o centro do gol
+    let alvo = b.z / Math.max(1, CFG.meioComp - this.lado * b.x);
+    // Depois do tempo de reação, vai aonde a bola vai passar
+    if (this.tempoChute > this.ajuste().reacao) alvo = b.z + v.z * (this.x - b.x) / v.x;
+
+    const limite = CFG.golLarg / 2 - 0.4;
+    const falta = THREE.MathUtils.clamp(alvo, -limite, limite) - p.z;
+    const passo = this.ajuste().vel * dt;
+    p.z += THREE.MathUtils.clamp(falta, -passo, passo);
+    const inclinacao = chegando ? -this.lado * THREE.MathUtils.clamp(falta, -1, 1) * 0.9 : 0;
+    this.malha.rotation.z += (inclinacao - this.malha.rotation.z) * Math.min(1, dt * 10);
+
+    return this.defender(bola);
+  }
+  defender(bola) {
+    const p = this.malha.position, b = bola.pos;
+    if (bola.vel.x * this.lado < -1 || Math.abs(b.x - p.x) > 0.7 ||
+        Math.abs(b.z - p.z) > this.ajuste().alcance || b.y > CFG.golAltura) return false;
+    const lado = Math.sign(b.z - p.z) || (Math.random() < 0.5 ? -1 : 1);
+    if (Math.abs(b.z) > 2.3) { // bola no canto: espalma para escanteio
+      bola.vel.set(8 * this.lado, 4, lado * 9);
+      b.x = p.x + 0.75 * this.lado;
+    } else {
+      bola.vel.set(-10 * this.lado, 5, lado * 8);
+      b.x = p.x - 0.75 * this.lado;
+    }
+    bola.bloqueio = 0.4;
+    return true;
+  }
+}
+
+/** Movimento, domínio e chute do jogador controlado. */
+class Jogador {
+  constructor(cena, cor, inicio) {
+    this.inicio = inicio;
+    this.velocidade = CFG.velocidade;
+    const boneco = criarBoneco(cor);
+    this.malha = boneco.malha;
+    this.aparencia = boneco.aparencia;
+    cena.add(this.malha);
+    this.frente = new THREE.Vector3(1, 0, 0);
+    this.ciclo = 0;
+    this.carga = 0;
+    this.reiniciar();
+  }
+  reiniciar() {
+    this.malha.position.set(this.inicio.x, 0, this.inicio.z);
+    const olhar = this.inicio.olhar || 1;
+    this.frente.set(olhar, 0, 0);
+    this.malha.rotation.y = olhar * Math.PI / 2;
+    this.temBola = false;
+    this.atordoado = 0;
+    this.animChute = 0;
+    this.levantar();
+    this.carga = 0;
+  }
+  levantar() { this.carrinho = 0; this.caido = 0; this.recarga = 0; this.julgado = false; this.comemora = false; }
+  /** Deslize na direção em que está virado. Retorna true se começou. */
+  darCarrinho() {
+    if (this.recarga > 0 || this.atordoado > 0) return false;
+    this.carrinho = 0.5;
+    this.recarga = 1.3;
+    this.julgado = false;
+    this.temBola = false;
+    this.carga = 0;
+    this.atordoado = 0.9; // tempo para levantar
+    this.malha.rotation.y = Math.atan2(this.frente.x, this.frente.z);
+    return true;
+  }
+  cair(segundos) { this.caido = segundos; this.atordoado = segundos; this.carrinho = 0; this.carga = 0; }
+  atualizar(dt, entrada, bola) {
+    this.mover(dt, entrada);
+    this.dominar(bola);
+    this.chutar(dt, entrada, bola);
+  }
+  mover(dt, entrada) {
+    this.recarga = Math.max(0, this.recarga - dt);
+    if (this.animChute > 0) this.animChute -= dt;
+    if (this.caido > 0) { this.caido -= dt; return; }
+    const pos = this.malha.position;
+    if (this.carrinho > 0) {
+      const passo = (6 + this.carrinho * 22) * dt;
+      pos.x = THREE.MathUtils.clamp(pos.x + this.frente.x * passo, -CFG.meioComp, CFG.meioComp);
+      pos.z = THREE.MathUtils.clamp(pos.z + this.frente.z * passo, -CFG.meiaLarg, CFG.meiaLarg);
+      this.carrinho -= dt;
+      return;
+    }
+    if (this.atordoado > 0.3 && this.recarga > 0) return; // ainda levantando do carrinho
+    const d = entrada.direcao, forca = Math.hypot(d.x, d.z);
+    const v = (entrada.correndo ? CFG.corrida : this.velocidade) * piso.ritmo;
+    const p = this.malha.position;
+    p.x = THREE.MathUtils.clamp(p.x + d.x * v * dt, -CFG.meioComp, CFG.meioComp);
+    p.z = THREE.MathUtils.clamp(p.z + d.z * v * dt, -CFG.meiaLarg, CFG.meiaLarg);
+    if (forca > 0.1) {
+      this.frente.set(d.x, 0, d.z).normalize();
+      this.malha.rotation.y = Math.atan2(d.x, d.z);
+      this.ciclo += dt * v * 1.5;
+    }
+  }
+  alcanca(bola, folga = 0) {
+    const p = this.malha.position;
+    return Math.hypot(bola.pos.x - p.x, bola.pos.z - p.z) < CFG.alcance + folga && bola.pos.y < 1.5;
+  }
+  dominar(bola) {
+    if (!this.temBola || bola.bloqueio > 0 || !this.alcanca(bola, CFG.folgaPosse)) return;
+    const alvo = this.malha.position.clone().addScaledVector(this.frente, 0.9);
+    bola.vel.x = (alvo.x - bola.pos.x) * 12;
+    bola.vel.z = (alvo.z - bola.pos.z) * 12;
+  }
+  chutar(dt, entrada, bola) {
+    if (entrada.chute) {
+      this.carga = Math.min(1, this.carga + dt / CFG.cargaSeg);
+      return;
+    }
+    if (this.carga > 0 && this.atordoado === 0 && this.alcanca(bola)) {
+      const potencia = THREE.MathUtils.lerp(CFG.chuteMin, CFG.chuteMax, this.carga);
+      bola.vel.copy(this.mira(bola)).multiplyScalar(potencia);
+      bola.vel.y = 2 + this.carga * 6;
+      bola.bloqueio = 0.35;
+      this.animChute = 0.25;
+    }
+    this.carga = 0;
+  }
+  /** Ajuda de mira: chute para a frente vai no canto do gol rival. */
+  mira(bola) {
+    const s = this.inicio.olhar || 1;
+    if (this.frente.x * s < 0.3) return this.frente;
+    // Segurando para cima/baixo escolhe o canto; reto vai no canto cruzado
+    const lado = Math.abs(this.frente.z) > 0.2 ? Math.sign(this.frente.z) : -Math.sign(bola.pos.z) || 1;
+    const alvoZ = lado * (CFG.golLarg / 2 - 0.8);
+    return new THREE.Vector3(s * CFG.meioComp - bola.pos.x, 0, alvoZ - bola.pos.z).normalize();
+  }
+}
+
+/** Formação 1-2-1: deslocamento em relação à bola e posição na saída. */
+const FORMACAO = Object.freeze([
+  { papel: "zagueiro", x: -12, z: 0, saida: [-16, 0] },
+  { papel: "ala", x: -1, z: -11, saida: [-8, -10] },
+  { papel: "ala", x: -1, z: 11, saida: [-8, 10] },
+  { papel: "atacante", x: 8, z: 0, saida: [-3, 0] }
+]);
+
+/** Cria os quatro jogadores de linha. lado: +1 ataca para a direita. */
+const escalar = (cena, cor, lado) => FORMACAO.map(f =>
+  new Jogador(cena, cor, { x: f.saida[0] * lado, z: f.saida[1], olhar: lado }));
+
+/** Onde o jogador i deve estar, conforme a posição da bola. */
+function posicaoTatica(i, lado, bola) {
+  const f = FORMACAO[i], C = CFG.meioComp - 4, L = CFG.meiaLarg - 2;
+  return {
+    x: THREE.MathUtils.clamp(bola.pos.x * 0.7 + lado * f.x, -C, C),
+    z: THREE.MathUtils.clamp(f.z + bola.pos.z * 0.35, -L, L)
+  };
+}
+
+const distancia = (jogador, ponto) =>
+  Math.hypot(jogador.malha.position.x - ponto.x, jogador.malha.position.z - ponto.z);
+
+/** Comando de movimento da IA, no mesmo formato da Entrada. */
+function intencaoPara(jogador, alvo) {
+  const p = jogador.malha.position, dx = alvo.x - p.x, dz = alvo.z - p.z, d = Math.hypot(dx, dz);
+  const n = d < 0.4 || jogador.atordoado > 0 ? Infinity : Math.max(1, d);
+  return { direcao: { x: dx / n, z: dz / n }, correndo: false, chute: false };
+}
+
+/** Seu time: quem você comanda, posicionamento e passe. */
+class Time {
+  constructor(cena, jogadores, lado, corMarcador) {
+    this.jogadores = jogadores;
+    this.lado = lado;
+    this.marcador = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 32),
+      new THREE.MeshBasicMaterial({ color: corMarcador }));
+    this.marcador.rotation.x = -Math.PI / 2;
+    cena.add(this.marcador);
+    this.reiniciar();
+  }
+  reiniciar() {
+    this.jogadores.forEach(j => j.reiniciar());
+    this.ativo = this.jogadores[3];
+    this.receptor = null;
+    this.esperaPasse = 0;
+    this.marcar();
+  }
+  get colegas() { return this.jogadores.filter(j => j !== this.ativo); }
+  selecionar(jogador) {
+    this.ativo.carga = 0;
+    this.ativo = jogador;
+    this.esperaPasse = 0;
+  }
+  /** Passa para onde o direcional aponta; sem a bola, troca para o mais próximo dela. */
+  passar(bola) {
+    if (this.ativo.atordoado > 0 || !this.ativo.alcanca(bola)) {
+      this.selecionar(this.colegas.sort((a, b) => distancia(a, bola.pos) - distancia(b, bola.pos))[0]);
+      return;
+    }
+    const nota = j => {
+      const p = j.malha.position, d = distancia(j, bola.pos) || 1;
+      const alinhamento = ((p.x - bola.pos.x) * this.ativo.frente.x + (p.z - bola.pos.z) * this.ativo.frente.z) / d;
+      return alinhamento * 2 - d / 30;
+    };
+    this.receptor = this.colegas.sort((a, b) => nota(b) - nota(a))[0];
+    const alvo = this.receptor.malha.position;
+    const frente = (alvo.x - bola.pos.x) * this.lado > 0 ? 2.5 * this.lado : 0; // passe no espaço
+    lancar(bola, { x: THREE.MathUtils.clamp(alvo.x + frente, 2 - CFG.meioComp, CFG.meioComp - 2), z: alvo.z });
+    this.ativo.animChute = 0.25;
+    this.ativo.carga = 0;
+    this.esperaPasse = 2.5;
+  }
+  /** Na defesa, passa o controle a quem está bem mais perto da bola. */
+  trocarSeLonge(dt, bola, rivalComBola) {
+    this.esperaTroca = Math.max(0, (this.esperaTroca || 0) - dt);
+    if (!rivalComBola || this.esperaTroca > 0 || this.ativo.carrinho > 0) return;
+    const perto = this.colegas.reduce((a, b) => distancia(a, bola.pos) <= distancia(b, bola.pos) ? a : b);
+    if (distancia(this.ativo, bola.pos) - distancia(perto, bola.pos) > 8) {
+      this.selecionar(perto);
+      this.esperaTroca = 2;
+    }
+  }
+  atualizar(dt, entrada, bola) {
+    this.esperaPasse = Math.max(0, this.esperaPasse - dt);
+    if (entrada.consumirPasse()) this.passar(bola);
+    // Troca automática quando a bola chega a um colega
+    const recebeu = bola.bloqueio === 0 && this.colegas.find(j => j.alcanca(bola));
+    if (recebeu && !this.ativo.alcanca(bola)) this.selecionar(recebeu);
+    this.ativo.atualizar(dt, entrada, bola);
+    this.posicionar(dt, bola, this.ativo);
+    this.marcar();
+  }
+  /** Move os colegas controlados pela IA. */
+  posicionar(dt, bola, exceto) {
+    this.jogadores.forEach((j, i) => {
+      if (j === exceto) return;
+      const buscando = this.esperaPasse > 0 && j === this.receptor;
+      j.mover(dt, intencaoPara(j, buscando ? bola.pos : posicaoTatica(i, this.lado, bola)));
+      j.dominar(bola);
+    });
+  }
+  marcar() {
+    const p = this.ativo.malha.position;
+    this.marcador.position.set(p.x, 0.07, p.z);
+  }
+}
+
+/** Passe rasteiro com força proporcional à distância. */
+function lancar(bola, alvo) {
+  const dx = alvo.x - bola.pos.x, dz = alvo.z - bola.pos.z, d = Math.hypot(dx, dz) || 1;
+  const v = THREE.MathUtils.clamp(forcaPasse(d), 10, 30);
+  bola.vel.set(dx / d * v, 0, dz / d * v);
+  bola.bloqueio = 0.25;
+}
+
+/** Mede a habilidade do jogador (0 a 1) e ajusta os rivais. */
+class Dificuldade {
+  constructor() { this.nivel = 0.5; }
+  /** Positivo quando você vai bem, negativo quando os rivais vão bem. */
+  registrar(evento) {
+    if (this.fixa) return;
+    const peso = { gol: 0.06, golSofrido: -0.1, chuteNoGol: 0.01, desarme: 0.01, bolaPerdida: -0.02 }[evento];
+    this.nivel = THREE.MathUtils.clamp(this.nivel + peso, 0, 1);
+  }
+  entre(facil, dificil) { return THREE.MathUtils.lerp(facil, dificil, this.nivel); }
+  get velocidade() { return this.entre(7, 9.5); }
+  get desarme() { return this.entre(0.7, 0.3); }      // segundos para roubar a bola
+  get forcaChute() { return this.entre(19, 28); }
+  get erroMira() { return this.entre(1.4, 0.8); }      // x largura do gol
+  get goleiro() {
+    if (this.fixa) return { vel: CFG.golVel, reacao: CFG.golReacao, alcance: CFG.golAlcance };
+    return { vel: this.entre(3.5, 5), reacao: this.entre(0.4, 0.28), alcance: this.entre(0.7, 0.9) };
+  }
+}
+
+/** Decide quem tem a posse, para dois jogadores não puxarem a bola juntos. */
+class Posse {
+  constructor(dificuldade) { this.dificuldade = dificuldade; }
+  reiniciar() { this.dono = null; this.disputa = 0; this.ultimoToque = "casa"; }
+  atualizar(dt, bola, casa, fora) {
+    const todos = [...casa, ...fora];
+    todos.forEach(j => j.atordoado = Math.max(0, j.atordoado - dt));
+    const pode = j => bola.bloqueio === 0 && j.atordoado === 0 && j.alcanca(bola);
+    const manteve = j => bola.bloqueio === 0 && j.atordoado === 0 && j.alcanca(bola, CFG.folgaPosse);
+    if (this.dono && !manteve(this.dono)) this.dono = null;
+    if (!this.dono) {
+      this.dono = todos.find(pode) || null;
+      this.disputa = 0;
+    } else {
+      const donoDaCasa = casa.includes(this.dono);
+      const ladrao = (donoDaCasa ? fora : casa).find(pode);
+      this.disputa = ladrao ? this.disputa + dt : 0;
+      // Você desarma mais rápido que o rival
+      if (ladrao && this.disputa > (donoDaCasa && !this.dificuldade.fixa ? this.dificuldade.desarme : CFG.desarmeVoce)) {
+        this.dono.atordoado = 0.8;
+        this.dificuldade.registrar(donoDaCasa ? "bolaPerdida" : "desarme");
+        this.dono = ladrao;
+        this.disputa = 0;
+      }
+    }
+    todos.forEach(j => j.temBola = j === this.dono);
+    if (this.dono) this.ultimoToque = casa.includes(this.dono) ? "casa" : "fora";
+  }
+}
+
+/** IA rival: um pressiona, os outros guardam posição e trocam passes. */
+class TimeRival {
+  constructor(cena, dificuldade) {
+    this.dificuldade = dificuldade;
+    this.jogadores = escalar(cena, TIMES[1], -1);
+    this.reiniciar();
+  }
+  reiniciar() {
+    this.jogadores.forEach(j => j.reiniciar());
+    this.receptor = null;
+    this.esperaPasse = 0;
+  }
+  atualizar(dt, bola, adversarios) {
+    this.esperaPasse = Math.max(0, this.esperaPasse - dt);
+    const livres = this.jogadores.filter(j => j.atordoado === 0);
+    const perto = (livres.length ? livres : this.jogadores)
+      .reduce((a, b) => distancia(a, bola.pos) <= distancia(b, bola.pos) ? a : b);
+    this.jogadores.forEach((j, i) => {
+      j.velocidade = this.dificuldade.velocidade;
+      let alvo = posicaoTatica(i, -1, bola);
+      if (this.esperaPasse > 0 && j === this.receptor) alvo = bola.pos;
+      else if (j === perto) alvo = j.temBola ? { x: -CFG.meioComp, z: 0 } : bola.pos;
+      j.mover(dt, intencaoPara(j, alvo));
+      j.dominar(bola);
+    });
+    // Carrinho: mais frequente nos níveis altos
+    const alvo = adversarios.find(a => a.temBola);
+    if (alvo && distancia(perto, bola.pos) < 3.2 && distancia(perto, bola.pos) > 1.2 && Math.random() < dt * (0.5 + this.dificuldade.nivel * 0.9)) {
+      const p = perto.malha.position;
+      perto.frente.set(bola.pos.x - p.x, 0, bola.pos.z - p.z).normalize();
+      perto.darCarrinho();
+    }
+    if (!perto.temBola) return;
+    if (bola.pos.x < -CFG.meioComp + 12) this.finalizar(perto, bola);
+    else if (this.esperaPasse === 0 && adversarios.some(a => distancia(a, bola.pos) < 3)) this.passar(perto, bola);
+  }
+  /** Sob pressão, toca para o colega mais avançado. */
+  passar(jogador, bola) {
+    const opcoes = this.jogadores.filter(j => j !== jogador && distancia(j, bola.pos) > 5);
+    if (!opcoes.length) return;
+    this.receptor = opcoes.reduce((a, b) => a.malha.position.x <= b.malha.position.x ? a : b);
+    lancar(bola, this.receptor.malha.position);
+    jogador.animChute = 0.25;
+    jogador.temBola = false;
+    this.esperaPasse = 2;
+  }
+  finalizar(jogador, bola) {
+    const alvoZ = (Math.random() - 0.5) * CFG.golLarg * this.dificuldade.erroMira;
+    bola.vel.set(-CFG.meioComp - bola.pos.x, 0, alvoZ - bola.pos.z)
+      .normalize().multiplyScalar(this.dificuldade.forcaChute);
+    bola.vel.y = 3;
+    bola.bloqueio = 0.4;
+    jogador.animChute = 0.25;
+    jogador.temBola = false;
+  }
+}
+
+/** Áudio de beira de campo, todo sintetizado: batucada, coro, ambiente e eco.
+ *  Só começa após um toque do usuário. */
+class Som {
+  constructor() { this.ctx = null; this.ligado = true; this.nivel = 0; this.nivelChuva = 0; }
+  iniciar() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!this.ligado || !Audio) return this.torcida(0);
+    if (!this.ctx) this.montar(new Audio());
+    this.ctx.resume();
+    this.torcida(0.07);
+  }
+  montar(ctx) {
+    this.ctx = ctx;
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.connect(ctx.destination);
+    this.saida = ctx.createGain();
+    this.saida.gain.value = 0.9;
+    this.saida.connect(compressor);
+    // Eco de campo aberto: resposta ao impulso gerada na hora
+    this.eco = ctx.createConvolver();
+    this.eco.buffer = this.criarRuido(1.4, (v, i, n) => v * (1 - i / n) ** 3);
+    const retorno = ctx.createGain();
+    retorno.gain.value = 0.35;
+    this.eco.connect(retorno).connect(this.saida);
+    this.branco = this.criarRuido(1, v => v);
+    let anterior = 0; // ruído marrom: grave e macio, sem chiado
+    this.marrom = this.criarRuido(3, v => (anterior = (anterior + 0.02 * v) / 1.02) * 3.5);
+    this.ambiente = this.canal(0, 0.5);
+    this.tempoRuim = this.canal(0, 0.2);
+    this.murmurio = this.laco(this.marrom, 420, this.ambiente, 0.16);
+    this.aguaceiro = this.laco(this.marrom, 1400, this.tempoRuim, 0.45);
+    this.passo = 0;
+    this.proximo = ctx.currentTime;
+    setInterval(() => this.agendar(), 90);
+  }
+  criarRuido(segundos, moldar) {
+    const n = Math.floor(this.ctx.sampleRate * segundos);
+    const buffer = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = moldar(Math.random() * 2 - 1, i, n);
+    return buffer;
+  }
+  canal(volume, envioEco) {
+    const ganho = this.ctx.createGain(), envio = this.ctx.createGain();
+    ganho.gain.value = volume;
+    envio.gain.value = envioEco;
+    ganho.connect(this.saida);
+    ganho.connect(envio).connect(this.eco);
+    return ganho;
+  }
+  laco(buffer, corte, destino, volume) {
+    const fonte = this.ctx.createBufferSource(), filtro = this.ctx.createBiquadFilter(), ganho = this.ctx.createGain();
+    fonte.buffer = buffer;
+    fonte.loop = true;
+    filtro.type = "lowpass";
+    filtro.frequency.value = corte;
+    ganho.gain.value = volume;
+    fonte.connect(filtro).connect(ganho).connect(destino);
+    fonte.start();
+    return ganho;
+  }
+  get mudo() { return !this.ctx || !this.ligado; }
+  torcida(volume) {
+    this.nivel = this.ligado ? volume : 0;
+    if (this.ambiente) this.ambiente.gain.setTargetAtTime(Math.min(1.6, this.nivel / 0.07), this.ctx.currentTime, 0.3);
+  }
+  chuva(volume) {
+    this.nivelChuva = this.ligado ? volume : 0;
+    if (this.tempoRuim) this.tempoRuim.gain.setTargetAtTime(this.nivelChuva / 0.09, this.ctx.currentTime, 0.6);
+  }
+  /** Sequenciador: agenda um pouco à frente para o ritmo não falhar. */
+  agendar() {
+    if (this.mudo || this.ctx.state !== "running") return;
+    const agora = this.ctx.currentTime;
+    if (this.proximo < agora) this.proximo = agora;
+    while (this.proximo < agora + 0.25) {
+      const atraso = this.proximo - agora;
+      if (this.nivel > 0) this.ritmo(this.passo, atraso);
+      if (this.nivelChuva > 0 && Math.random() < 0.5) // pingos soltos
+        this.nota(1100 + Math.random() * 1800, 500, 0.04, "sine", 0.025, atraso, this.tempoRuim);
+      if (this.nivelChuva > 0 && Math.random() < 0.004) this.golpe(this.marrom, 160, 2.2, 0.8, atraso, this.tempoRuim);
+      this.proximo += 0.14;
+      this.passo++;
+    }
+  }
+  /** Samba de roda original, em compassos de 16 passos. */
+  ritmo(passo, t) {
+    const i = passo % 16, a = this.ambiente;
+    if (i % 4 === 0) this.nota(i % 8 ? 98 : 74, 48, 0.3, "sine", i % 8 ? 0.22 : 0.12, t, a); // surdo
+    if ([0, 3, 6, 10, 12].includes(i)) this.golpe(this.branco, 4200, 0.035, 0.05, t, a, "bandpass"); // tamborim
+    if (i % 2 === 1) this.golpe(this.branco, 7000, 0.03, 0.018, t, a, "bandpass"); // chocalho
+    if ([2, 5, 11, 14].includes(i)) this.nota(i < 8 ? 880 : 660, i < 8 ? 870 : 650, 0.09, "triangle", 0.05, t, a); // agogô
+    const volta = passo % 128;
+    if (volta === 64 || volta === 96) this.coro(volta === 64 ? [262, 330, 392, 330] : [392, 440, 392, 294], t, 0.05);
+    if (Math.random() < 0.003) this.latido(t);
+  }
+  nota(freq, fim, duracao, tipo, volume, atraso = 0, destino = this.saida) {
+    if (this.mudo) return;
+    const t = this.ctx.currentTime + atraso, osc = this.ctx.createOscillator();
+    osc.type = tipo;
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(fim, t + duracao);
+    osc.connect(this.envelope(volume, duracao, t, destino));
+    osc.start(t);
+    osc.stop(t + duracao);
+  }
+  golpe(buffer, freq, duracao, volume, atraso = 0, destino = this.saida, tipo = "lowpass") {
+    if (this.mudo) return;
+    const t = this.ctx.currentTime + atraso;
+    const fonte = this.ctx.createBufferSource(), filtro = this.ctx.createBiquadFilter();
+    fonte.buffer = buffer;
+    filtro.type = tipo;
+    filtro.frequency.value = freq;
+    fonte.connect(filtro).connect(this.envelope(volume, duracao, t, destino));
+    fonte.start(t, Math.random() * 0.5);
+    fonte.stop(t + duracao);
+  }
+  envelope(volume, duracao, t, destino) {
+    const ganho = this.ctx.createGain();
+    ganho.gain.setValueAtTime(0.0001, t);
+    ganho.gain.exponentialRampToValueAtTime(volume, t + Math.min(0.012, duracao / 3));
+    ganho.gain.exponentialRampToValueAtTime(0.0001, t + duracao);
+    ganho.connect(destino);
+    return ganho;
+  }
+  /** Várias vozes cantando "ô": ondas desafinadas passando por um filtro de vogal. */
+  coro(notas, atraso, volume, duracao = 0.5) {
+    if (this.mudo) return;
+    notas.forEach((freq, n) => {
+      const t = this.ctx.currentTime + atraso + n * duracao;
+      const vogal = this.ctx.createBiquadFilter();
+      vogal.type = "bandpass";
+      vogal.frequency.value = 620;
+      vogal.Q.value = 1.6;
+      const ganho = this.ctx.createGain();
+      ganho.gain.setValueAtTime(0.0001, t);
+      ganho.gain.linearRampToValueAtTime(volume, t + 0.12);
+      ganho.gain.linearRampToValueAtTime(0.0001, t + duracao + 0.08);
+      vogal.connect(ganho);
+      ganho.connect(this.ambiente);
+      [0.5, 0.996, 1, 1.007, 1.5].forEach(razao => {
+        const voz = this.ctx.createOscillator();
+        voz.type = "sawtooth";
+        voz.frequency.setValueAtTime(freq * razao * 0.97, t);
+        voz.frequency.linearRampToValueAtTime(freq * razao, t + 0.15);
+        voz.connect(vogal);
+        voz.start(t);
+        voz.stop(t + duracao + 0.1);
+      });
+    });
+  }
+  latido(t) { [0, 0.22].forEach(d => this.nota(620, 260, 0.09, "sawtooth", 0.018, t + d, this.ambiente)); }
+  /** Apito de bolinha, com trinado. */
+  apito(vezes = 1) {
+    if (this.mudo) return;
+    for (let i = 0; i < vezes; i++) {
+      const t = this.ctx.currentTime + i * 0.34, dur = i === vezes - 1 && vezes > 1 ? 0.6 : 0.26;
+      const trino = this.ctx.createOscillator(), alcance = this.ctx.createGain();
+      trino.frequency.value = 30;
+      alcance.gain.value = 90;
+      trino.connect(alcance);
+      const ganho = this.envelope(0.07, dur, t, this.saida);
+      ganho.connect(this.eco);
+      [2300, 2420].forEach(freq => {
+        const osc = this.ctx.createOscillator();
+        osc.frequency.value = freq;
+        alcance.connect(osc.frequency);
+        osc.connect(ganho);
+        osc.start(t);
+        osc.stop(t + dur);
+      });
+      trino.start(t);
+      trino.stop(t + dur);
+    }
+  }
+  chute(lama = false) {
+    this.nota(160, 45, 0.18, "sine", 0.7);
+    this.golpe(this.branco, lama ? 600 : 1800, lama ? 0.12 : 0.04, 0.22);
+  }
+  quique(lama = false) { this.nota(lama ? 90 : 135, 55, 0.1, "sine", lama ? 0.14 : 0.24); }
+  trave() { this.nota(392, 370, 0.4, "triangle", 0.4); this.nota(1040, 1000, 0.18, "sine", 0.12); }
+  rede() { this.golpe(this.branco, 1500, 0.4, 0.16); }
+  vibrar(gol = false) {
+    if (this.mudo) return;
+    if (!gol) return this.coro([330, 247], 0, 0.11, 0.35); // "uuuh"
+    this.golpe(this.marrom, 900, 2.6, 0.7);
+    this.coro([262, 330, 392, 523, 523], 0.05, 0.13, 0.32);
+    for (let i = 0; i < 12; i++) this.nota(i % 3 ? 120 : 80, 50, 0.16, "sine", 0.35, i * 0.11); // virada
+  }
+}
+
+/** Conexão P2P (WebRTC). O PeerJS só apresenta os dois aparelhos; o jogo trafega direto. */
+class Rede {
+  constructor(eventos) { this.eventos = eventos; this.papel = null; this.peer = null; this.conexao = null; }
+  static carregar() {
+    if (window.Peer) return Promise.resolve();
+    return new Promise((ok, falha) => {
+      const script = document.createElement("script");
+      script.src = "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js";
+      script.onload = ok;
+      script.onerror = () => { script.remove(); falha(new Error("sem internet")); };
+      document.head.append(script);
+    });
+  }
+  static novoCodigo() {
+    const letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sem 0/O e 1/I
+    return [...crypto.getRandomValues(new Uint8Array(5))].map(n => letras[n % letras.length]).join("");
+  }
+  async criar() {
+    this.fechar();
+    this.papel = "host";
+    await Rede.carregar();
+    if (this.papel !== "host") return;
+    const codigo = Rede.novoCodigo();
+    this.peer = new Peer(`varzea-${codigo}`);
+    this.peer.on("open", () => this.eventos.status(`Código da sala: ${codigo}. Esperando o adversário...`));
+    this.peer.on("connection", c => this.conexao ? c.close() : this.ligar(c)); // só um convidado
+    this.peer.on("error", e => this.falhou(e));
+  }
+  async entrar(codigo) {
+    this.fechar();
+    this.papel = "convidado";
+    await Rede.carregar();
+    if (this.papel !== "convidado") return;
+    this.eventos.status("Procurando a sala...");
+    this.peer = new Peer();
+    this.peer.on("open", () => this.ligar(this.peer.connect(`varzea-${codigo}`, { reliable: true })));
+    this.peer.on("error", e => this.falhou(e));
+    this.prazo = setTimeout(() => this.falhou({ type: "tempo" }), 15000);
+  }
+  ligar(conexao) {
+    this.conexao = conexao;
+    conexao.on("open", () => { clearTimeout(this.prazo); this.eventos.conectado(); });
+    conexao.on("data", d => { if (d && typeof d === "object") this.eventos.dados(d); });
+    conexao.on("close", () => { if (this.conexao === conexao) this.falhou({ type: "queda" }); });
+  }
+  falhou(erro) {
+    const textos = { "peer-unavailable": "Sala não encontrada.", queda: "A conexão caiu.", tempo: "Não deu para conectar. Tente outra rede." };
+    this.fechar();
+    this.eventos.caiu(textos[erro.type] || "Falha na conexão.");
+  }
+  enviar(mensagem) {
+    const c = this.conexao;
+    // Se a rede engasgar, descarta quadros em vez de acumular atraso
+    if (!c || !c.open || (mensagem.t === "s" && c.dataChannel && c.dataChannel.bufferedAmount > 30000)) return;
+    c.send(mensagem);
+  }
+  fechar() {
+    clearTimeout(this.prazo);
+    const peer = this.peer;
+    this.peer = this.conexao = this.papel = null;
+    if (peer) peer.destroy();
+  }
+}
+
+/** Valida números que chegam pela rede: nunca confie no outro lado. */
+const numero = (valor, min, max) => Number.isFinite(valor) ? Math.min(max, Math.max(min, valor)) : 0;
+const indice = (valor, total) => Math.floor(numero(valor, 0, total - 1));
+
+/** Comandos do convidado, com a mesma interface da Entrada local. */
+class EntradaRemota {
+  constructor() { this.reiniciar(); }
+  reiniciar() {
+    this.direcao = { x: 0, z: 0 };
+    this.correndo = this.chute = false;
+    this.passes = this.carrinhos = this.passesUsados = this.carrinhosUsados = 0;
+  }
+  receber(m) {
+    const x = numero(m.x, -1, 1), z = numero(m.z, -1, 1), n = Math.max(1, Math.hypot(x, z));
+    this.direcao = { x: x / n, z: z / n };
+    this.correndo = m.r === true;
+    this.chute = m.k === true;
+    this.passes = numero(m.p, 0, 1e9);
+    this.carrinhos = numero(m.c, 0, 1e9);
+  }
+  consumirPasse() { const novo = this.passes > this.passesUsados; this.passesUsados = this.passes; return novo; }
+  consumirCarrinho() { const novo = this.carrinhos > this.carrinhosUsados; this.carrinhosUsados = this.carrinhos; return novo; }
+  limpar() {}
+}
+
+const SONS = Object.freeze(["apito", "chute", "quique", "trave", "rede", "vibrar"]);
+const arredondar = n => Math.round(n * 100) / 100;
+
+/** Impede que os jogadores se atravessem. */
+function separar(jogadores, minimo = 0.9) {
+  for (let i = 0; i < jogadores.length; i++) {
+    for (let k = i + 1; k < jogadores.length; k++) {
+      const a = jogadores[i].malha.position, b = jogadores[k].malha.position;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d === 0 || d >= minimo) continue;
+      const empurrao = (minimo - d) / 2 / d;
+      a.x -= dx * empurrao; a.z -= dz * empurrao;
+      b.x += dx * empurrao; b.z += dz * empurrao;
+    }
+  }
+}
+
+/** Mapa do campo visto de cima. */
+class Radar {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext("2d");
+    this.cores = [TIMES[0].camisa, TIMES[1].camisa];
+  }
+  desenhar(casa, fora, bola, ativo) {
+    const { width: w, height: h } = this.canvas, c = this.ctx;
+    const ponto = (p, cor, raio) => {
+      c.fillStyle = cor;
+      c.beginPath();
+      c.arc((p.x / CFG.meioComp + 1) * w / 2, (p.z / CFG.meiaLarg + 1) * h / 2, raio, 0, Math.PI * 2);
+      c.fill();
+    };
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = "rgba(0,0,0,0.4)";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "rgba(255,255,255,0.5)";
+    c.fillRect(w / 2 - 1, 0, 2, h);
+    casa.forEach(j => ponto(j.malha.position, this.cores[0], 6));
+    fora.forEach(j => ponto(j.malha.position, this.cores[1], 6));
+    ponto(ativo.malha.position, "#ffffff", 8);
+    ponto(ativo.malha.position, this.cores[0], 5);
+    ponto(bola.pos, "#ffffff", 4);
+  }
+}
+
+// ---- Desenhos do cenário (128x128, chão na base), no mesmo traço dos atletas ----
+const TRACO = "#111418";
+const sortear = lista => lista[Math.floor(Math.random() * lista.length)];
+function preencher(g, cor, borda = 1.2) {
+  g.fillStyle = cor; g.fill();
+  if (borda) { g.strokeStyle = TRACO; g.lineWidth = borda; g.lineJoin = "round"; g.stroke(); }
+}
+const forma = (g, cor, pontos, borda) => {
+  g.beginPath();
+  pontos.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  g.closePath(); preencher(g, cor, borda);
+};
+const caixa = (g, cor, x, y, l, a, borda) => forma(g, cor, [[x, y], [x + l, y], [x + l, y + a], [x, y + a]], borda);
+const oval = (g, cor, x, y, rx, ry, borda) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); preencher(g, cor, borda); };
+const traco = (g, cor, largura, pontos) => {
+  g.beginPath();
+  pontos.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  g.strokeStyle = cor; g.lineWidth = largura; g.lineCap = g.lineJoin = "round"; g.stroke();
+};
+const placa = (g, texto, y) => {
+  caixa(g, "#f4ead0", 24, y, 80, 18);
+  caixa(g, "#d9caa4", 24, y + 14, 80, 4, 0);
+  g.fillStyle = "#8a2414"; g.font = "bold 12px sans-serif"; g.textAlign = "center";
+  g.fillText(texto, 64, y + 13);
+};
+
+function novaTela(largura, altura) {
+  const tela = document.createElement("canvas");
+  tela.width = largura;
+  tela.height = altura;
+  return tela;
+}
+
+/** Figurante: o mesmo corpo dos jogadores, com outra roupa. */
+function figurante(g, x, camisa, escala = 1.6) {
+  const tela = novaTela(48, 64);
+  desenharAtleta(tela.getContext("2d"), { camisa, camisaSombra: "rgba(0,0,0,0.22)",
+    calcao: sortear(["#33415c", "#6b4a2b", "#2f6f8f", "#444"]), meia: "#d8d2c2",
+    pele: sortear(["#e8bd96", "#d29a6c", "#a8714a", "#7a4e34"]) }, "frente", 8);
+  g.drawImage(tela, x - 24 * escala, 127 - 62 * escala, 48 * escala, 64 * escala);
+}
+
+/** Aplica um contorno em volta do desenho inteiro. */
+const contornar = desenhar => g => {
+  const arte = novaTela(128, 128);
+  desenhar(arte.getContext("2d"));
+  const silhueta = novaTela(128, 128), s = silhueta.getContext("2d");
+  s.drawImage(arte, 0, 0);
+  s.globalCompositeOperation = "source-in";
+  s.fillStyle = TRACO;
+  s.fillRect(0, 0, 128, 128);
+  [[-1.5, 0], [1.5, 0], [0, -1.5], [0, 1.5]].forEach(([x, y]) => g.drawImage(silhueta, x, y));
+  g.drawImage(arte, 0, 0);
+};
+
+const DESENHOS = {
+  espetinho(g) {
+    figurante(g, 38, "#f2f4f8");
+    traco(g, "#7a5331", 5, [[14, 32], [12, 124]]); traco(g, "#7a5331", 5, [[114, 32], [116, 124]]);
+    forma(g, "#c42138", [[4, 24], [124, 24], [120, 36], [8, 36]]);
+    for (let x = 8; x < 118; x += 16) {
+      g.beginPath(); g.arc(x + 8, 36, 8, 0, Math.PI); preencher(g, (x / 16) % 2 < 1 ? "#f7f3e8" : "#c42138");
+    }
+    placa(g, "ESPETINHO", 5);
+    forma(g, "#9a683b", [[12, 90], [64, 90], [62, 124], [14, 124]]);
+    caixa(g, "#b98252", 9, 86, 58, 7);
+    traco(g, "#2b2b31", 4, [[78, 100], [74, 124]]); traco(g, "#2b2b31", 4, [[108, 100], [112, 124]]);
+    oval(g, "#3c3c44", 93, 96, 23, 10); oval(g, "#e8622c", 93, 93, 19, 4, 0);
+    for (let x = 78; x <= 108; x += 10) {
+      traco(g, "#e3d3ab", 1.6, [[x - 3, 96], [x + 3, 76]]);
+      [0, 1, 2].forEach(n => oval(g, "#93401f", x - 1 + n * 1.6, 90 - n * 5, 3.5, 3));
+    }
+    [[92, 66, 6], [99, 55, 8], [93, 45, 6]].forEach(([x, y, r]) => oval(g, "rgba(240,240,240,0.7)", x, y, r, r, 0));
+  },
+  cerveja(g) {
+    traco(g, "#7a5331", 4, [[62, 24], [62, 100]]);
+    forma(g, "#f4bb22", [[6, 46], [22, 26], [62, 10], [102, 26], [118, 46], [90, 40], [62, 46], [34, 40]]);
+    forma(g, "#22845a", [[34, 40], [62, 10], [90, 40], [62, 46]]);
+    figurante(g, 100, "#4d7bff");
+    for (let x = 22; x <= 70; x += 12) {
+      forma(g, "#7a4314", [[x, 90], [x, 74], [x + 2, 70], [x + 2, 62], [x + 6, 62], [x + 6, 70], [x + 8, 74], [x + 8, 90]]);
+      traco(g, "#e9b35a", 1.5, [[x + 2, 76], [x + 2, 86]]);
+    }
+    forma(g, "#d7263d", [[12, 90], [82, 90], [78, 124], [16, 124]]);
+    caixa(g, "#f4f4f8", 9, 86, 76, 9);
+    placa(g, "GELADA", 100);
+  },
+  sorveteiro(g) {
+    figurante(g, 104, "#ffe09a");
+    traco(g, "#aeb4bf", 4, [[84, 82], [103, 86]]);
+    traco(g, "#aeb4bf", 3, [[46, 30], [46, 74]]);
+    forma(g, "#e94f87", [[10, 36], [22, 20], [46, 12], [70, 20], [82, 36]]);
+    forma(g, "#fdf3f7", [[32, 36], [46, 12], [60, 36]]);
+    forma(g, "#f7f7fb", [[10, 74], [84, 74], [80, 108], [16, 108]]);
+    caixa(g, "#2aa9d6", 8, 68, 78, 9);
+    forma(g, "#d5d8e2", [[66, 79], [83, 79], [80, 106], [66, 106]], 0);
+    g.fillStyle = "#d33a72"; g.font = "bold 13px sans-serif"; g.textAlign = "center"; g.fillText("SORVETE", 45, 95);
+    [26, 70].forEach(x => {
+      oval(g, "#1d1d23", x, 110, 15, 15); oval(g, "#c9ced8", x, 110, 8, 8); oval(g, "#1d1d23", x, 110, 2.5, 2.5, 0);
+    });
+  },
+  torcida(g) {
+    const cores = ["#d7263d", "#ffd23f", "#2e9e5b", "#4d7bff", "#f2f4f8", "#e8752c"];
+    [26, 100, 62].forEach(x => figurante(g, x, sortear(cores), x === 62 ? 1.75 : 1.55));
+  },
+  taipa(g) {
+    forma(g, "#cf9059", [[14, 62], [114, 62], [112, 124], [16, 124]]);
+    forma(g, "#b0743f", [[92, 62], [114, 62], [112, 124], [94, 124]], 0);
+    forma(g, "#a44e2c", [[4, 66], [34, 26], [94, 26], [124, 66]]);
+    for (let x = 18; x < 116; x += 11) traco(g, "#7f3418", 1.5, [[64 + (x - 64) * 0.55, 29], [x, 63]]);
+    forma(g, "#5d3a22", [[53, 124], [53, 90], [58, 84], [70, 84], [75, 90], [75, 124]]);
+    [24, 90].forEach(x => { caixa(g, "#3d74b3", x, 82, 18, 17); traco(g, "#e8dcc0", 2, [[x + 9, 83], [x + 9, 98]]); });
+    traco(g, "#8d5a33", 2, [[22, 112], [34, 114], [38, 108]]);
+  },
+  mandacaru(g) {
+    const galho = pontos => {
+      traco(g, TRACO, 17, pontos); traco(g, "#3f8a4a", 14, pontos); traco(g, "#6fb873", 3, pontos);
+    };
+    galho([[64, 74], [36, 74], [36, 46]]);
+    galho([[64, 90], [94, 90], [94, 58]]);
+    galho([[64, 122], [64, 26]]);
+    [[64, 18], [36, 39], [94, 51]].forEach(([x, y]) => { oval(g, "#ee5d8a", x, y, 6, 5); oval(g, "#ffd23f", x, y, 2, 2, 0); });
+    [[14, 122], [108, 120]].forEach(([x, y]) => oval(g, "#8b8378", x, y, 12, 6));
+  },
+  arvore(g) {
+    forma(g, "#6b472a", [[50, 124], [58, 96], [56, 64], [72, 64], [70, 96], [80, 124]]);
+    traco(g, "#6b472a", 6, [[62, 88], [38, 62]]); traco(g, "#6b472a", 6, [[66, 82], [92, 60]]);
+    [[34, 58, 28, 24], [94, 56, 29, 25], [64, 36, 36, 30], [64, 62, 32, 22]].forEach(([x, y, rx, ry]) => {
+      oval(g, "#1f6b34", x, y, rx, ry);
+      oval(g, "#2f8a45", x - 4, y - 5, rx * 0.72, ry * 0.68, 0);
+      oval(g, "#51a95a", x - 8, y - 9, rx * 0.34, ry * 0.3, 0);
+    });
+  },
+  barraco(g) {
+    const paredes = ["#c65a3a", "#e0a23b", "#4f9bb8", "#b9563f", "#7aa862", "#c9779a", "#d8d2c2"];
+    [[4, 76, 60, 48], [64, 64, 60, 60], [18, 28, 62, 48], [76, 34, 40, 30]].forEach(([x, y, l, a]) => {
+      caixa(g, sortear(paredes), x, y, l, a);
+      caixa(g, "rgba(0,0,0,0.2)", x + l * 0.76, y, l * 0.24, a, 0);
+      forma(g, "#9b9ea8", [[x - 3, y], [x + 2, y - 7], [x + l - 2, y - 7], [x + l + 3, y]]);
+      [x + 8, x + l - 22].forEach(j => {
+        caixa(g, "#2f3650", j, y + 11, 13, 14);
+        traco(g, "#8fb4d8", 1.5, [[j + 3, y + 14], [j + 9, y + 14]]);
+      });
+    });
+    caixa(g, "#2f7fd1", 30, 5, 24, 16); oval(g, "#4b9ae8", 42, 5, 13, 3.5);
+    traco(g, "#f4f4f8", 1, [[6, 70], [40, 82], [76, 66]]);
+    [[18, 74, "#ffd23f"], [30, 78, "#e94f87"], [56, 74, "#f4f4f8"]].forEach(([x, y, c]) => caixa(g, c, x, y, 8, 10));
+  }
+};
+
+/** Cada tema: cores e o que aparece ao redor do campo. */
+const TEMAS = Object.freeze([
+  { nome: "Sertão do Nordeste", poeira: 0xe8c08a, ceu: 0x8fd0f2, fora: "#c99a5c", campo: "#b97a46", fundo: ["mandacaru", "taipa", "mandacaru", "mandacaru"] },
+  { nome: "Campo da favela", poeira: 0xd9a878, ceu: 0xf2b98a, fora: "#8d8780", campo: "#a96a42", fundo: ["barraco"] },
+  { nome: "No meio do mato", poeira: null, ceu: 0xa9d8e8, fora: "#3f7d38", campo: "#6f9a3e", fundo: ["arvore", "arvore", "arvore", "taipa"] },
+  { nome: "Campão de barro", poeira: 0xe8925c, ceu: 0x9cc7ee, fora: "#a5603a", campo: "#c0663a", fundo: ["taipa", "arvore", "barraco", "arvore"] }
+]);
+
+/** Campo de várzea: linhas e gols fixos; o entorno muda a cada partida. */
+class Cenario {
+  constructor(cena) {
+    this.cena = cena;
+    this.cache = new Map(); // cada tema é montado uma única vez
+    this.texturas = new Map();
+    this.sombras = [];
+    this.luz = HORARIOS[0];
+    this.atual = null;
+    this.montarCampo();
+    this.escolher(-1);
+  }
+  /** indice -1 sorteia um tema diferente do anterior. Retorna o nome. */
+  escolher(indice) {
+    let i = indice;
+    while (i < 0 || (indice < 0 && i === this.atual)) i = Math.floor(Math.random() * TEMAS.length);
+    if (!this.cache.has(i)) this.cache.set(i, this.montarTema(TEMAS[i]));
+    this.cache.forEach((grupo, k) => grupo.visible = k === i);
+    this.atual = i;
+    this.sombras.forEach(m => ajustarSilhueta(m, this.luz));
+    this.cena.background = new THREE.Color(TEMAS[i].ceu);
+    return TEMAS[i].nome;
+  }
+  get poeira() { return TEMAS[this.atual].poeira; }
+  /** indice -1 sorteia. Retorna os dados do horário escolhido. */
+  iluminar(indice) {
+    this.luz = HORARIOS[indice >= 0 ? indice : Math.floor(Math.random() * HORARIOS.length)];
+    if (!this.refletores) {
+      this.refletores = criarRefletores();
+      this.cena.add(this.refletores);
+    }
+    this.refletores.visible = this.luz.refletores;
+    this.sombras.forEach(m => ajustarSilhueta(m, this.luz));
+    return this.luz;
+  }
+  festejar(tempo) {
+    const torcida = this.cache.get(this.atual).userData.torcida || [];
+    torcida.forEach((s, i) => s.position.y = tempo === null ? 0 : Math.abs(Math.sin(tempo * 9 + i)) * 0.7);
+  }
+  /** Entorno do campo: ruído em blocos, sem borrão. */
+  chao(grupo, cor, largura, fundura, y) {
+    const textura = texturaPixel(256, 256, g => {
+      g.fillStyle = cor; g.fillRect(0, 0, 256, 256);
+      const acaso = () => 14 + Math.random() * 228; // longe das bordas, sem emendas
+      for (let n = 0; n < 45; n++)
+        oval(g, n % 2 ? "rgba(70,35,10,0.09)" : "rgba(255,240,200,0.09)", acaso(), acaso(), 5 + Math.random() * 9, 3 + Math.random() * 5, 0);
+      for (let n = 0; n < 500; n++)
+        oval(g, n % 2 ? "rgba(0,0,0,0.14)" : "rgba(255,255,255,0.14)", acaso(), acaso(), 1.2, 1, 0);
+      for (let n = 0; n < 60; n++) {
+        const x = acaso(), y = acaso();
+        traco(g, "rgba(60,110,40,0.55)", 1.2, [[x - 3, y - 4], [x, y], [x + 1, y - 6], [x + 1, y], [x + 4, y - 3]]);
+      }
+    });
+    textura.magFilter = textura.minFilter = THREE.LinearFilter;
+    textura.wrapS = textura.wrapT = THREE.RepeatWrapping;
+    textura.repeat.set(largura / 24, fundura / 24);
+    const piso = new THREE.Mesh(new THREE.PlaneGeometry(largura, fundura), new THREE.MeshBasicMaterial({ map: textura }));
+    piso.rotation.x = -Math.PI / 2;
+    piso.position.y = y;
+    grupo.add(piso);
+  }
+  objeto(grupo, nome, x, z, tamanho) {
+    // Barracos são sorteados um a um; os demais desenhos reaproveitam a textura
+    let textura = nome !== "barraco" && this.texturas.get(nome);
+    if (!textura) {
+      textura = texturaPixel(128, 128, contornar(DESENHOS[nome]));
+      this.texturas.set(nome, textura);
+    }
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, alphaTest: 0.4 }));
+    sprite.center.set(0.5, 0);
+    sprite.scale.set(tamanho, tamanho, 1);
+    sprite.position.set(x, 0, z);
+    grupo.add(sprite);
+    const sombra = criarSilhueta(textura, tamanho, tamanho);
+    sombra.position.set(x, 0.05, z);
+    grupo.add(sombra);
+    this.sombras.push(sombra);
+    if (nome === "torcida") (grupo.userData.torcida || (grupo.userData.torcida = [])).push(sprite);
+  }
+  montarTema(tema) {
+    const { meioComp: C, meiaLarg: L } = CFG;
+    const grupo = new THREE.Group();
+    this.chao(grupo, tema.fora, C * 2 + 90, L * 2 + 80, -0.08);
+    this.chao(grupo, tema.campo, C * 2 + 5, L * 2 + 5, -0.02);
+    const sorte = n => (Math.random() - 0.5) * n;
+    // Fundo: casas e vegetação
+    for (let x = -C - 14, n = 0; x <= C + 14; x += 7, n++) {
+      this.objeto(grupo, tema.fundo[n % tema.fundo.length], x + sorte(2), -L - 14 + sorte(3), 9 + sorte(2));
+      if (tema.fundo[0] === "barraco") this.objeto(grupo, "barraco", x + 3.5, -L - 20, 12);
+    }
+    // Beira do campo: barracas, sorveteiro e torcida, em ordem sorteada
+    const beira = ["espetinho", "torcida", "cerveja", "torcida", "sorveteiro", "torcida", "espetinho", "torcida", "cerveja"]
+      .sort(() => Math.random() - 0.5);
+    beira.forEach((nome, n) =>
+      this.objeto(grupo, nome, -C + n * (C / 4) + sorte(2), -L - 5 + sorte(2), nome === "torcida" ? 4.4 : 5.6));
+    [-1, 1].forEach(s => [-12, 0, 12].forEach(z =>
+      this.objeto(grupo, z ? tema.fundo[0] : "torcida", s * (C + 9), z + sorte(4), z ? 7 : 4.4)));
+    this.cena.add(grupo);
+    return grupo;
+  }
+  montarCampo() {
+    const { meioComp: C, meiaLarg: L, golLarg: G, golAlt: A } = CFG;
+    const cal = new THREE.MeshBasicMaterial({ color: 0xf1ead8, transparent: true, opacity: 0.8 });
+    const bloco = (material, l, a, p, x, y, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(l, a, p), material);
+      m.position.set(x, y, z);
+      this.cena.add(m);
+    };
+    const linha = (l, p, x, z) => bloco(cal, l, 0.02, p, x, 0.01, z);
+    [-L, L].forEach(z => linha(C * 2, 0.18, 0, z));
+    [-C, 0, C].forEach(x => linha(0.18, L * 2, x, 0));
+    [-1, 1].forEach(s => {
+      linha(0.18, 20, s * (C - 9), 0);
+      [-10, 10].forEach(z => linha(9, 0.18, s * (C - 4.5), z));
+    });
+    const circulo = new THREE.Mesh(new THREE.RingGeometry(5, 5.18, 48), cal);
+    circulo.rotation.x = -Math.PI / 2;
+    circulo.position.y = 0.03;
+    this.cena.add(circulo);
+    // Traves de madeira
+    const madeira = new THREE.MeshLambertMaterial({ color: 0xb8895a });
+    [-1, 1].forEach(s => {
+      const tora = (comprimento, y, z, deitada) => {
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, comprimento, 10), madeira);
+        m.position.set(s * C, y, z);
+        if (deitada) m.rotation.x = Math.PI / 2;
+        this.cena.add(m);
+      };
+      [-G / 2, G / 2].forEach(z => tora(A, A / 2, z));
+      tora(G + 0.6, A, 0, true);
+      const rede = new THREE.Mesh(new THREE.BoxGeometry(2, A, G, 5, 8, 16),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.18 }));
+      rede.position.set(s * (C + 1), A / 2, 0);
+      this.cena.add(rede);
+    });
+  }
+}
+
+/** Clima da partida: carrinhos esquentam, o tempo esfria. */
+class Clima {
+  constructor() { this.reiniciar(); }
+  reiniciar() { this.valor = 0; }
+  somar(falta) { this.valor = Math.min(100, this.valor + (falta ? 36 : 20)); }
+  esfriar(dt) { this.valor = Math.max(0, this.valor - 2.5 * dt); }
+  get estourou() { return this.valor >= 100; }
+}
+
+/** Julga o primeiro contato de cada carrinho: bola (limpo) ou adversário (falta). */
+function julgarCarrinhos(casa, fora, bola) {
+  for (const [time, rivais, lado] of [[casa, fora, "casa"], [fora, casa, "fora"]]) {
+    for (const j of time) {
+      if (j.carrinho <= 0 || j.julgado) continue;
+      const p = j.malha.position;
+      if (distancia(j, bola.pos) < 1.3 && bola.pos.y < 1.2) {
+        j.julgado = true;
+        bola.vel.copy(j.frente).multiplyScalar(14);
+        bola.bloqueio = 0.35;
+        return { falta: false, lado };
+      }
+      const vitima = rivais.find(r => r.caido <= 0 && distancia(r, p) < 1.1);
+      if (vitima) {
+        j.julgado = true;
+        vitima.cair(1.4);
+        return { falta: true, lado };
+      }
+    }
+  }
+  return null;
+}
+
+/** Poeira do carrinho e nuvem da confusão. */
+class Efeitos {
+  constructor(cena) {
+    const po = texturaPixel(64, 64, g => {
+      [[22, 40, 15], [42, 38, 17], [32, 28, 15]].forEach(([x, y, r]) => oval(g, "#d9b98c", x, y, r, r * 0.8, 1));
+    });
+    const briga = texturaPixel(128, 128, g => {
+      [[40, 80, 30], [88, 82, 32], [64, 56, 34], [36, 52, 20], [94, 52, 22], [64, 94, 28]]
+        .forEach(([x, y, r]) => oval(g, "#e6cfa6", x, y, r, r * 0.9, 2));
+      traco(g, "#c98a5e", 8, [[30, 60], [8, 40]]); oval(g, "#c98a5e", 8, 40, 7, 7);
+      traco(g, "#c98a5e", 8, [[96, 66], [120, 52]]); oval(g, "#c98a5e", 120, 52, 7, 7);
+      traco(g, "#c98a5e", 8, [[76, 96], [100, 116]]); oval(g, "#17171c", 102, 118, 9, 6);
+      [[24, 22], [66, 16], [106, 24]].forEach(([x, y]) =>
+        forma(g, "#ffd23f", [[x, y - 11], [x + 3, y - 3], [x + 11, y], [x + 3, y + 3], [x, y + 11], [x - 3, y + 3], [x - 11, y], [x - 3, y - 3]]));
+    });
+    const criar = (textura, tamanho) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, alphaTest: 0.3 }));
+      s.scale.set(tamanho, tamanho, 1);
+      s.visible = false;
+      cena.add(s);
+      return s;
+    };
+    this.poeiras = Array.from({ length: 6 }, () => ({ sprite: criar(po, 1.6), vida: 0 }));
+    this.nuvem = criar(briga, 7);
+    this.proxima = 0;
+    this.tempo = 0;
+  }
+  poeira(x, z) {
+    const p = this.poeiras[this.proxima = (this.proxima + 1) % this.poeiras.length];
+    p.vida = 0.35;
+    p.sprite.position.set(x, 0.6, z);
+    p.sprite.visible = true;
+  }
+  atualizar(dt) {
+    this.tempo += dt;
+    this.poeiras.forEach(p => { p.vida -= dt; p.sprite.visible = p.vida > 0; });
+    if (!this.nuvem.visible) return;
+    const pulo = 1 + Math.sin(this.tempo * 22) * 0.08;
+    this.nuvem.scale.set(7 * pulo, 7 / pulo, 1);
+    this.nuvem.material.rotation = Math.sin(this.tempo * 13) * 0.18;
+  }
+}
+
+/** Frases de beira de campo. */
+const FRASES = Object.freeze({
+  gol: ["GOLAÇO!", "É CAIXA!", "NA GAVETA!", "CHORA, GOLEIRO!"],
+  defesa: ["PEGOU TUDO!", "PAREDÃO!", "DEFENDEU!"],
+  limpo: ["NA BOLA!", "TIROU LIMPO!"],
+  falta: ["FALTA!", "CHEGOU RASGANDO!", "PEGOU A CANELA!"]
+});
+
+/** Telas do menu. Só altera as opções e avisa quando é hora de jogar. */
+class Menu {
+  constructor(opcoes, aoJogar, aoRede) {
+    this.aoRede = aoRede;
+    this.status = "";
+    this.opcoes = opcoes;
+    this.aoJogar = aoJogar;
+    this.el = document.getElementById("menu");
+    this.el.addEventListener("click", e => {
+      const botao = e.target.closest("button");
+      if (botao) this.clicar(botao.dataset);
+    });
+  }
+  abrir(tela = "inicio") {
+    this.tela = tela;
+    this.el.style.display = "flex";
+    this.el.innerHTML = this[tela]();
+    if (tela === "times") this.pintarTimes();
+  }
+  fechar() { this.el.style.display = "none"; }
+  clicar({ ir, jogar, seta, lado, chave, valor, net }) {
+    if (net) {
+      const campo = this.el.querySelector("#codigo");
+      if (campo) this.codigo = campo.value;
+      this.aoRede(net, this.codigo);
+      if (net === "sair") { this.status = ""; this.abrir("inicio"); }
+      return;
+    }
+    if (jogar) { this.fechar(); this.aoJogar(); return; }
+    if (seta) this.trocarTime(lado, Number(seta));
+    if (chave) this.opcoes[chave] = Number(valor);
+    this.abrir(ir || this.tela);
+  }
+  /** O adversário aceita -1 (sorteio) e nunca repete o seu time. */
+  trocarTime(lado, passo) {
+    const minimo = lado === "rival" ? -1 : 0, total = TIMES.length - minimo;
+    do {
+      this.opcoes[lado] = (this.opcoes[lado] - minimo + passo + total) % total + minimo;
+    } while (lado === "rival" && this.opcoes.rival === this.opcoes.time);
+    if (this.opcoes.rival === this.opcoes.time) this.opcoes.rival = -1;
+  }
+  /** Mensagem da tela online. textContent: nada vindo de fora vira HTML. */
+  avisar(texto) {
+    this.status = texto;
+    const el = this.tela === "online" && this.el.querySelector("#status");
+    if (el) el.textContent = texto;
+  }
+  online() {
+    const time = TIMES[this.opcoes.time];
+    setTimeout(() => this.avisar(this.status));
+    return `<h2>JOGAR ONLINE</h2>
+      <div class="setas"><button data-lado="time" data-seta="-1" aria-label="Time anterior">◀</button>
+      <b class="meutime">${time.nome}</b><button data-lado="time" data-seta="1" aria-label="Próximo time">▶</button></div>
+      <button class="principal" data-net="criar">CRIAR SALA</button>
+      <div class="rodape"><input id="codigo" maxlength="5" placeholder="CÓDIGO" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button data-net="entrar">ENTRAR</button></div>
+      <p id="status" aria-live="polite"></p>
+      <button class="item" data-net="sair">VOLTAR</button>`;
+  }
+  inicio() {
+    return `<div class="logo"><small>COPA DOS BAIRROS</small><h1>FUTEBOL<br>DE VÁRZEA</h1></div>
+      <button class="principal" data-ir="times">AMISTOSO</button>
+      <button class="item" data-ir="online">JOGAR ONLINE</button>
+      <button class="item" data-ir="controles">COMO JOGAR</button>
+      <button class="item" data-chave="som" data-valor="${this.opcoes.som ? 0 : 1}">SOM: ${this.opcoes.som ? "LIGADO" : "DESLIGADO"}</button>`;
+  }
+  times() {
+    const cartao = (lado, titulo) => {
+      const time = TIMES[this.opcoes[lado]];
+      return `<div class="cartao"><small>${titulo}</small>
+        <div class="vitrine"><canvas data-escudo="${lado}" width="64" height="64"></canvas>
+        <canvas data-atleta="${lado}" width="48" height="64"></canvas></div>
+        <b>${time ? time.nome : "Sorteio"}</b>
+        <div class="setas"><button data-lado="${lado}" data-seta="-1" aria-label="Anterior">◀</button>
+        <button data-lado="${lado}" data-seta="1" aria-label="Próximo">▶</button></div></div>`;
+    };
+    return `<h2>ESCOLHA OS TIMES</h2>
+      <div class="confronto">${cartao("time", "VOCÊ")}<i>VS</i>${cartao("rival", "ADVERSÁRIO")}</div>
+      <div class="rodape"><button class="item" data-ir="inicio">VOLTAR</button>
+      <button class="principal" data-ir="partida">AVANÇAR</button></div>`;
+  }
+  pintarTimes() {
+    for (const lado of ["time", "rival"]) {
+      const time = TIMES[this.opcoes[lado]];
+      if (!time) { // sorteio: mostra uma interrogação no lugar do escudo
+        const g = this.el.querySelector(`[data-escudo="${lado}"]`).getContext("2d");
+        g.fillStyle = "#ffd23f"; g.font = "bold 48px sans-serif"; g.textAlign = "center"; g.fillText("?", 32, 49);
+        continue;
+      }
+      desenharEscudo(this.el.querySelector(`[data-escudo="${lado}"]`), time);
+      desenharAtleta(this.el.querySelector(`[data-atleta="${lado}"]`).getContext("2d"),
+        { ...time, camisaSombra: time.camisa }, "frente", 8);
+    }
+  }
+  partida() {
+    const linha = (titulo, chave, itens) => `<div class="linha"><span>${titulo}</span><div>${itens.map(([nome, valor]) =>
+      `<button data-chave="${chave}" data-valor="${valor}" aria-pressed="${this.opcoes[chave] === valor}">${nome}</button>`).join("")}</div></div>`;
+    return `<h2>PARTIDA</h2>
+      ${linha("Campo", "cenario", [["Sorteio", -1], ["Sertão", 0], ["Favela", 1], ["Mato", 2], ["Barro", 3]])}
+      ${linha("Clima", "chuva", [["Sorteio", -1], ["Seco", 0], ["Chuva", 1]])}
+      ${linha("Horário", "horario", [["Sorteio", -1], ["Dia", 0], ["Tarde", 1], ["Noite", 2]])}
+      ${linha("Rival", "nivel", [["Fácil", 0.2], ["Normal", 0.5], ["Difícil", 0.8]])}
+      ${linha("Cada tempo", "duracao", [["1 min", 60], ["2 min", 120], ["4 min", 240]])}
+      <div class="rodape"><button class="item" data-ir="times">VOLTAR</button>
+      <button class="principal" data-jogar="1">BOLA ROLANDO</button></div>`;
+  }
+  controles() {
+    const itens = [["Mover", "Direcional | WASD"], ["Correr", "Direcional no fim | Shift"], ["Chutar", "Segure e solte | Espaço"],
+      ["Passar / trocar", "Passar | E"], ["Carrinho", "Carrinho | Q"], ["Pausar", "Pausar | P"]];
+    return `<h2>COMO JOGAR</h2><dl>${itens.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>
+      <button class="item" data-ir="inicio">VOLTAR</button>`;
+  }
+}
+
+/** Condições do piso. A lama freia a bola, amortece o quique e pesa nas pernas. */
+const PISOS = Object.freeze({
+  seco: { atrito: 0.985, quique: 0.6, ritmo: 1 },
+  lama: { atrito: 0.972, quique: 0.32, ritmo: 0.9 }
+});
+let piso = PISOS.seco;
+/** Força para um passe rasteiro chegar ao destino neste piso. */
+const forcaPasse = distancia => 6 - Math.log(piso.atrito) * 60 * distancia;
+
+/** Chuva: traços em volta da câmera, poças animadas e respingos. */
+class Chuva {
+  constructor(cena, gotas = 450) {
+    this.gotas = Array.from({ length: gotas }, () => this.sortear(Math.random() * 18));
+    this.pontos = new Float32Array(gotas * 6);
+    const geometria = new THREE.BufferGeometry();
+    geometria.setAttribute("position", new THREE.BufferAttribute(this.pontos, 3));
+    this.linhas = new THREE.LineSegments(geometria,
+      new THREE.LineBasicMaterial({ color: 0xbfd4ff, transparent: true, opacity: 0.5 }));
+    this.linhas.frustumCulled = false;
+    this.pocas = this.criarPocas();
+    cena.add(this.linhas);
+    cena.add(this.pocas);
+    this.ativar(false);
+  }
+  sortear(y) { return { x: (Math.random() - 0.5) * 44, y, z: (Math.random() - 0.5) * 30 }; }
+  /** Shader do chão molhado: poças por ruído, reflexo do céu e anéis de gotas. */
+  criarPocas() {
+    const material = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false,
+      uniforms: { tempo: { value: 0 }, ceu: { value: new THREE.Color(0x8fa8c8) } },
+      vertexShader: `varying vec2 mundo;
+        void main() {
+          vec4 p = modelMatrix * vec4(position, 1.0);
+          mundo = p.xz;
+          gl_Position = projectionMatrix * viewMatrix * p;
+        }`,
+      fragmentShader: `precision mediump float;
+        uniform float tempo; uniform vec3 ceu; varying vec2 mundo;
+        float acaso(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+        float ruido(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(acaso(i), acaso(i + vec2(1.0, 0.0)), f.x),
+                     mix(acaso(i + vec2(0.0, 1.0)), acaso(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        void main() {
+          float agua = smoothstep(0.56, 0.7, ruido(mundo * 0.22) * 0.75 + ruido(mundo * 0.8) * 0.25);
+          vec2 celula = floor(mundo * 0.7), dentro = fract(mundo * 0.7) - 0.5;
+          float fase = fract(tempo * 1.3 + acaso(celula));
+          float anel = (1.0 - smoothstep(0.0, 0.05, abs(length(dentro) - fase * 0.45))) * (1.0 - fase) * agua;
+          float brilho = step(0.82, ruido(vec2(mundo.x * 0.5, mundo.y * 2.5 + tempo * 0.4))) * agua;
+          vec3 cor = mix(vec3(0.13, 0.09, 0.06), ceu, agua * 0.7) + (anel + brilho * 0.25);
+          gl_FragColor = vec4(cor, 0.2 + agua * 0.35 + anel * 0.4);
+        }`
+    });
+    const malha = new THREE.Mesh(new THREE.PlaneGeometry(CFG.meioComp * 2 + 5, CFG.meiaLarg * 2 + 5), material);
+    malha.rotation.x = -Math.PI / 2;
+    malha.position.y = 0.025;
+    return malha;
+  }
+  ativar(sim) {
+    this.ativa = sim;
+    this.linhas.visible = this.pocas.visible = sim;
+    piso = sim ? PISOS.lama : PISOS.seco;
+  }
+  atualizar(dt, focoX, focoZ) {
+    if (!this.ativa) return;
+    this.pocas.material.uniforms.tempo.value += dt;
+    this.gotas.forEach((g, i) => {
+      g.y -= 26 * dt;
+      if (g.y < 0) Object.assign(g, this.sortear(14 + Math.random() * 4));
+      const x = focoX + g.x, z = focoZ + g.z;
+      this.pontos.set([x, g.y, z, x + 0.18, g.y + 0.9, z], i * 6);
+    });
+    this.linhas.geometry.attributes.position.needsUpdate = true;
+  }
+}
+
+/** Baixa resolução e pós-processamento num único passe: cor, halo, vinheta e nitidez. */
+class TelaRetro {
+  constructor(renderer, linhas = 270) {
+    this.renderer = renderer;
+    this.linhas = linhas;
+    this.alvo = new THREE.WebGLRenderTarget(320, linhas,
+      { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.uniforms = {
+      mapa: { value: this.alvo.texture }, texel: { value: new THREE.Vector2(1 / 320, 1 / linhas) },
+      tom: { value: new THREE.Color(0xffffff) }, corBrilho: { value: new THREE.Color(0xffffff) },
+      brilho: { value: 0.2 }, saturacao: { value: 1.12 }, clarao: { value: 0 }
+    };
+    this.cena = new THREE.Scene();
+    this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.cena.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: this.uniforms, depthTest: false, depthWrite: false,
+      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      fragmentShader: `precision mediump float;
+        uniform sampler2D mapa; uniform vec2 texel; uniform vec3 tom, corBrilho;
+        uniform float brilho, saturacao, clarao; varying vec2 vUv;
+        vec3 luz(vec2 desvio) { return max(texture2D(mapa, vUv + desvio * texel).rgb - 0.72, 0.0); }
+        void main() {
+          vec3 cor = texture2D(mapa, vUv).rgb;
+          vec3 halo = luz(vec2(2.0, 0.0)) + luz(vec2(-2.0, 0.0)) + luz(vec2(0.0, 2.0)) + luz(vec2(0.0, -2.0))
+                    + luz(vec2(3.0, 3.0)) + luz(vec2(-3.0, 3.0)) + luz(vec2(3.0, -3.0)) + luz(vec2(-3.0, -3.0));
+          cor = cor * tom + halo * 0.22;
+          cor = mix(vec3(dot(cor, vec3(0.299, 0.587, 0.114))), cor, saturacao);
+          cor = (cor - 0.5) * 1.08 + 0.5;
+          cor += corBrilho * brilho * max(0.0, 1.0 - distance(vUv, vec2(0.1, 1.0)) * 1.25);
+          vec2 borda = vUv - 0.5;
+          cor *= 1.0 - dot(borda, borda) * 0.55;
+          gl_FragColor = vec4(cor + clarao, 1.0);
+        }`
+    })));
+  }
+  /** Mantém a proporção da área visível, para nada ficar esticado. */
+  redimensionar(largura, altura) {
+    const linhas = Math.max(1, Math.min(this.linhas, altura));
+    const colunas = Math.max(1, Math.round(linhas * largura / altura));
+    this.alvo.setSize(colunas, linhas);
+    this.uniforms.texel.value = new THREE.Vector2(1 / colunas, 1 / linhas);
+  }
+  iluminar(luz, chovendo) {
+    const u = this.uniforms;
+    u.tom.value = new THREE.Color(luz.tom);
+    u.corBrilho.value = new THREE.Color(luz.corBrilho);
+    u.brilho.value = chovendo ? luz.brilho * 0.3 : luz.brilho;
+    u.saturacao.value = chovendo ? 0.82 : 1.14;
+  }
+  renderizar(cena, camera) {
+    this.renderer.setRenderTarget(this.alvo);
+    this.renderer.render(cena, camera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.cena, this.camera);
+  }
+}
+
+/** Câmera de transmissão: antecipa a jogada, aproxima no gol e treme nos impactos. */
+class Cinegrafista {
+  constructor(camera) {
+    this.camera = camera;
+    this.foco = { x: 0, z: 0 };
+    this.tremor = 0;
+    this.aproximacao = 0;
+    this.tempo = 0;
+  }
+  tremer(forca) { this.tremor = Math.max(this.tremor, forca); }
+  atualizar(dt, bola, festa) {
+    this.tempo += dt;
+    const suave = Math.min(1, dt * 4), limite = CFG.meioComp - 6;
+    const alvoX = THREE.MathUtils.clamp(bola.pos.x + bola.vel.x * 0.18, -limite, limite);
+    this.foco.x += (alvoX - this.foco.x) * suave;
+    this.foco.z += (bola.pos.z * 0.85 - this.foco.z) * suave;
+    this.aproximacao += ((festa ? 1 : 0) - this.aproximacao) * Math.min(1, dt * 3);
+    this.tremor = Math.max(0, this.tremor - dt * 1.6);
+    const recuo = Math.max(1, 1.25 / this.camera.aspect) * (1 - this.aproximacao * 0.28);
+    const sx = Math.sin(this.tempo * 61) * this.tremor * 0.5, sy = Math.sin(this.tempo * 47) * this.tremor * 0.4;
+    this.camera.position.set(this.foco.x + sx, 12.5 * recuo + sy, this.foco.z + 22.5 * recuo);
+    this.camera.lookAt(this.foco.x + sx, 0.5 + this.aproximacao, this.foco.z - 1);
+  }
+}
+
+/** Cada horário define o tom da imagem, as sombras e o brilho. */
+const HORARIOS = Object.freeze([
+  { nome: "Dia", tom: 0xfff8ee, inclina: 0.45, comprimento: 0.5, sombra: 0.4, brilho: 0.22, corBrilho: "#fff0b0", refletores: false },
+  { nome: "Fim de tarde", tom: 0xffc08a, inclina: 1.0, comprimento: 1.1, sombra: 0.34, brilho: 0.38, corBrilho: "#ff8a30", refletores: false },
+  { nome: "Noite", tom: 0x8b97cc, inclina: 0.25, comprimento: 0.45, sombra: 0.3, brilho: 0.16, corBrilho: "#7d9cff", refletores: true }
+]);
+
+/** Silhueta deitada no chão: a sombra projetada de um sprite. */
+function criarSilhueta(textura, largura, altura, base = 0) {
+  const geometria = new THREE.PlaneGeometry(largura, altura);
+  geometria.translate(0, altura * (0.5 - base), 0); // gira em torno dos pés
+  const malha = new THREE.Mesh(geometria, new THREE.MeshBasicMaterial(
+    { map: textura, color: 0x000000, transparent: true, opacity: 0.4, alphaTest: 0.05, depthWrite: false }));
+  malha.rotation.x = -Math.PI / 2;
+  malha.position.y = 0.05;
+  return malha;
+}
+function ajustarSilhueta(malha, luz) {
+  malha.rotation.z = -luz.inclina;
+  malha.scale.set(1, luz.comprimento, 1);
+  malha.material.opacity = luz.sombra;
+}
+
+/** Mancha de luz suave, somada à imagem. */
+function texturaLuz(cor) {
+  const textura = texturaPixel(128, 128, g => {
+    for (let r = 64; r > 0; r -= 4) { // anéis sobrepostos: luz em degraus
+      g.globalAlpha = 0.09;
+      g.fillStyle = cor;
+      g.beginPath(); g.arc(64, 64, r, 0, Math.PI * 2); g.fill();
+    }
+  });
+  textura.magFilter = textura.minFilter = THREE.LinearFilter;
+  return textura;
+}
+const materialLuz = (textura, opacidade) => new THREE.MeshBasicMaterial(
+  { map: textura, transparent: true, opacity: opacidade, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
+
+/** Postes com refletores e as poças de luz no chão, para os jogos à noite. */
+function criarRefletores() {
+  const grupo = new THREE.Group();
+  const luz = texturaLuz("#ffe9a8");
+  const poste = new THREE.MeshBasicMaterial({ color: 0x6a6f7c });
+  [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
+    const poca = new THREE.Mesh(new THREE.PlaneGeometry(36, 30), materialLuz(luz, 0.55));
+    poca.material.depthTest = true;
+    poca.rotation.x = -Math.PI / 2;
+    poca.position.set(sx * 18, 0.06, sz * 9);
+    grupo.add(poca);
+    if (sz > 0) return; // postes só no fundo, para não tapar a jogada
+    const x = sx * (CFG.meioComp - 6), z = -CFG.meiaLarg - 3;
+    const haste = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 10, 8), poste);
+    haste.position.set(x, 5, z);
+    const lampada = new THREE.Sprite(new THREE.SpriteMaterial(
+      { map: luz, blending: THREE.AdditiveBlending, depthWrite: false }));
+    lampada.scale.set(8, 8, 1);
+    lampada.position.set(x, 10, z);
+    grupo.add(haste);
+    grupo.add(lampada);
+  }));
+  return grupo;
+}
+
+/** Partículas de poeira reaproveitadas: nada é criado durante o jogo. */
+class Poeira {
+  constructor(cena, total = 90) {
+    const textura = texturaPixel(8, 8, g => {
+      g.fillStyle = "#fff";
+      g.fillRect(2, 0, 4, 8); g.fillRect(0, 2, 8, 4); g.fillRect(1, 1, 6, 6);
+    });
+    this.graos = Array.from({ length: total }, () => {
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: textura, transparent: true, depthWrite: false }));
+      sprite.visible = false;
+      cena.add(sprite);
+      return { sprite, vida: 0, total: 1, vx: 0, vy: 0, vz: 0, tamanho: 0.3 };
+    });
+    this.proximo = 0;
+    this.cor = null; // null = campo gramado, sem poeira
+  }
+  definirCor(cor) {
+    this.cor = cor;
+    this.graos.forEach(g => {
+      g.vida = 0;
+      g.sprite.visible = false;
+      if (cor !== null) g.sprite.material.color = new THREE.Color(cor);
+    });
+  }
+  emitir(x, z, quantidade, forca = 1) {
+    if (this.cor === null) return;
+    for (let i = 0; i < quantidade; i++) {
+      const g = this.graos[this.proximo = (this.proximo + 1) % this.graos.length];
+      g.vida = g.total = 0.35 + Math.random() * 0.35;
+      g.vx = (Math.random() - 0.5) * 2.5 * forca;
+      g.vy = (0.5 + Math.random() * 1.5) * forca;
+      g.vz = (Math.random() - 0.5) * 2 * forca;
+      g.tamanho = (0.25 + Math.random() * 0.35) * forca;
+      g.sprite.position.set(x + (Math.random() - 0.5) * 0.6, 0.2, z + (Math.random() - 0.5) * 0.4);
+    }
+  }
+  atualizar(dt) {
+    this.graos.forEach(g => {
+      g.sprite.visible = g.vida > 0;
+      if (g.vida <= 0) return;
+      g.vida -= dt;
+      const p = g.sprite.position, k = 1 - g.vida / g.total;
+      p.x += g.vx * dt; p.y += g.vy * dt; p.z += g.vz * dt;
+      g.vy -= 3 * dt;
+      g.sprite.scale.set(g.tamanho * (1 + k * 1.6), g.tamanho * (1 + k * 1.6), 1);
+      g.sprite.material.opacity = Math.max(0, 0.85 * (1 - k));
+    });
+  }
+}
+
+/** Relógio de dois tempos, exibido como num jogo de 90 minutos. */
+class Relogio {
+  constructor() { this.duracao = 120; this.reiniciar(); }
+  reiniciar() { this.tempo = 1; this.seg = 0; }
+  avancar(dt) { this.seg = Math.min(this.duracao, this.seg + dt); }
+  get acabouTempo() { return this.seg >= this.duracao; }
+  segundoTempo() { this.tempo = 2; this.seg = 0; }
+  get texto() {
+    const total = Math.floor(((this.tempo - 1) + this.seg / this.duracao) * 45 * 60);
+    const doisDigitos = n => String(n).padStart(2, "0");
+    return `${doisDigitos(Math.floor(total / 60))}:${doisDigitos(total % 60)}`;
+  }
+}
+
+/** Orquestra regras, placar, câmera e loop.
+ *  Fases: jogando, parada (reposição), gol, intervalo e fim. */
+class Partida {
+  constructor() {
+    this.cena = new THREE.Scene();
+        this.camera = new THREE.PerspectiveCamera(36, 1, 2, 300);
+    this.renderer = new THREE.WebGLRenderer({ antialias: false });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); // só amplia a imagem pronta
+    this.tela = new TelaRetro(this.renderer);
+    document.body.prepend(this.renderer.domElement);
+    this.cena.add(new THREE.HemisphereLight(0xffffff, 0x335533, 0.9));
+    const sol = new THREE.DirectionalLight(0xffffff, 0.6);
+    sol.position.set(10, 30, 15);
+    this.cena.add(sol);
+
+    this.cenario = new Cenario(this.cena);
+    this.bola = new Bola(this.cena);
+    this.time = new Time(this.cena, escalar(this.cena, TIMES[0], 1), 1, 0xffffff);
+    this.dificuldade = new Dificuldade();
+    this.cpu = new TimeRival(this.cena, this.dificuldade);
+    this.humano2 = new Time(this.cena, this.cpu.jogadores, -1, 0xff5544); // mesmo elenco, comandado por pessoa
+    this.humano2.marcador.visible = false;
+    this.rivais = this.cpu;
+    this.remoto = new EntradaRemota();
+    this.eventos = [];
+    this.envio = 0;
+    this.pedidos = { passes: 0, carrinhos: 0 };
+    this.rede = new Rede({
+      status: texto => this.menu.avisar(texto),
+      conectado: () => this.conectado(),
+      dados: d => this.receber(d),
+      caiu: texto => { this.abrirMenu(); this.menu.avisar(texto); this.menu.abrir("online"); }
+    });
+    this.posse = new Posse(this.dificuldade);
+    this.goleiros = [new Goleiro(this.cena, 1, GOLEIROS[1], () => this.dificuldade.goleiro),
+      new Goleiro(this.cena, -1, GOLEIROS[0])];
+    this.relogio = new Relogio();
+    this.clima = new Clima();
+    this.efeitos = new Efeitos(this.cena);
+    this.poeira = new Poeira(this.cena);
+    this.rastro = new Map();
+    this.som = new Som();
+    // O anfitrião anota os sons para o convidado tocar também
+    SONS.forEach(nome => {
+      const tocar = this.som[nome].bind(this.som);
+      this.som[nome] = arg => {
+        if (this.rede.papel === "host" && this.eventos.length < 20) this.eventos.push([nome, arg]);
+        tocar(arg);
+      };
+    });
+    this.atletas = [...this.time.jogadores, ...this.rivais.jogadores, ...this.goleiros];
+    this.atletas.forEach(a => this.cena.add(a.aparencia.silhueta));
+    this.p1 = new THREE.Sprite(new THREE.SpriteMaterial({ alphaTest: 0.5, map: texturaPixel(24, 20, g => {
+      g.font = "bold 12px monospace"; g.textAlign = "center";
+      g.fillStyle = "#000"; g.fillText("P1", 13, 11);
+      g.fillStyle = "#ff4b3e"; g.fillText("P1", 12, 10);
+      g.fillRect(8, 13, 8, 2); g.fillRect(10, 15, 4, 2); g.fillRect(11, 17, 2, 2);
+    }) }));
+    this.p1.scale.set(1.5, 1.25, 1);
+    this.cena.add(this.p1);
+    this.radar = new Radar(document.getElementById("radar"));
+    this.sombraBola = criarSombra(CFG.raioBola);
+    this.cena.add(this.sombraBola);
+    this.pausado = false;
+    this.botaoPausa = document.getElementById("pausa");
+    this.botaoPausa.addEventListener("click", e => { e.target.blur(); this.pausar(!this.pausado); });
+    addEventListener("keydown", e => { if (e.code === "KeyP" && !e.repeat) this.pausar(!this.pausado); });
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.pausar(true); });
+    this.opcoes = { nivel: 0.5, duracao: 120, som: 1, cenario: -1, time: 0, rival: -1, horario: -1, chuva: -1 };
+    const $ = id => document.getElementById(id);
+    this.ui = { placar: $("placar"), aviso: $("aviso"), info: $("info"), denovo: $("denovo"),
+      forca: document.querySelector("#forca i") };
+    this.entrada = new Entrada($("base"), $("pino"), $("chute"));
+    this.ui.denovo.addEventListener("click", () => this.abrirMenu());
+    this.menu = new Menu(this.opcoes, () => { this.rede.fechar(); this.comecar(); },
+      (acao, codigo) => this.pedirRede(acao, codigo));
+    $("continuar").addEventListener("click", () => this.pausar(false));
+    $("reiniciar").addEventListener("click", () => { this.pausar(false); this.comecar(); });
+    $("sair").addEventListener("click", () => this.abrirMenu());
+    this.acumulado = 0;
+    this.anterior = null;
+    this.cinegrafista = new Cinegrafista(this.camera);
+    this.chuva = new Chuva(this.cena);
+
+    addEventListener("resize", () => this.redimensionar());
+    this.redimensionar();
+    this.novaPartida();
+    this.abrirMenu();
+    requestAnimationFrame(t => this.loop(t));
+  }
+  redimensionar() {
+    // Em pé: campo numa tela 5:4 no alto e controles embaixo, como num fliperama
+    const altura = innerHeight > innerWidth ? Math.round(Math.min(innerWidth / 1.25, innerHeight * 0.6)) : innerHeight;
+    document.documentElement.style.setProperty("--tela", `${altura}px`);
+    this.renderer.setSize(innerWidth, altura);
+    this.tela.redimensionar(innerWidth, altura);
+    this.camera.aspect = innerWidth / altura;
+    this.camera.updateProjectionMatrix();
+  }
+  abrirMenu() {
+    this.rede.fechar();
+    this.som.chuva(0);
+    this.pausar(false);
+    this.fase = "menu";
+    this.ui.denovo.style.display = "none";
+    this.anunciar("");
+    this.som.torcida(0);
+    this.menu.abrir();
+  }
+  /** Veste os dois times e atualiza escudos, siglas e radar. */
+  escalarTimes(iCasa, iFora) {
+    this.adversarios = [TIMES[iCasa], TIMES[iFora]];
+    const [casa, fora] = this.adversarios;
+    this.time.jogadores.forEach(j => j.aparencia.vestir(casa));
+    this.rivais.jogadores.forEach(j => j.aparencia.vestir(fora));
+    this.radar.cores = [casa.camisa, fora.camisa];
+    [["Casa", casa], ["Fora", fora]].forEach(([lado, time]) => {
+      desenharEscudo(document.getElementById(`escudo${lado}`), time);
+      document.getElementById(`sigla${lado}`).textContent = time.sigla;
+    });
+  }
+  sortearConfig() {
+    const o = this.opcoes, online = this.rede.papel === "host";
+    let fora = online ? this.timeConvidado : o.rival;
+    if (fora < 0) fora = o.time + 1 + Math.floor(Math.random() * (TIMES.length - 1));
+    else if (fora === o.time) fora++;
+    const sorteio = (valor, total) => valor >= 0 ? valor : Math.floor(Math.random() * total);
+    return {
+      online, casa: o.time, fora: fora % TIMES.length, duracao: o.duracao,
+      cenario: sorteio(o.cenario, TEMAS.length), horario: sorteio(o.horario, HORARIOS.length),
+      chuva: o.chuva === 1 || (o.chuva === -1 && Math.random() < 0.3)
+    };
+  }
+  /** Monta elenco, campo, luz e clima. Retorna o nome do campo. */
+  prepararPartida(cfg) {
+    this.menu.fechar();
+    this.rivais = cfg.online ? this.humano2 : this.cpu;
+    this.humano2.marcador.visible = cfg.online;
+    this.cpu.jogadores.forEach(j => j.velocidade = CFG.velocidade);
+    this.dificuldade.fixa = cfg.online;
+    this.dificuldade.nivel = cfg.online ? 0.5 : this.opcoes.nivel;
+    this.escalarTimes(cfg.casa, cfg.fora);
+    this.relogio.duracao = cfg.duracao;
+    this.som.ligado = this.opcoes.som === 1;
+    this.som.iniciar();
+    this.entrada.limpar();
+    this.remoto.reiniciar();
+    this.pedidos = { passes: 0, carrinhos: 0 };
+    this.estado = null;
+    const local = this.cenario.escolher(cfg.cenario);
+    const luz = this.cenario.iluminar(cfg.horario);
+    this.chuva.ativar(cfg.chuva);
+    this.tela.iluminar(luz, cfg.chuva);
+    this.som.chuva(cfg.chuva ? 0.09 : 0);
+    // Névoa: separa os planos e dá leitura de profundidade
+    const ceu = this.cena.background;
+    this.cena.fog = new THREE.Fog(cfg.chuva ? 0x8c97a8 : ceu && ceu.getHex ? ceu.getHex() : 0xbfd8ee, cfg.chuva ? 28 : 36, cfg.chuva ? 75 : 115);
+    this.atletas.forEach(a => ajustarSilhueta(a.aparencia.silhueta, luz));
+    this.poeira.definirCor(cfg.chuva ? 0x6b4a32 : this.cenario.poeira);
+    document.getElementById("reiniciar").style.display = this.rede.papel === "convidado" ? "none" : "";
+    return local;
+  }
+  comecar() {
+    if (this.rede.papel === "convidado") return;
+    const cfg = this.sortearConfig();
+    const local = this.prepararPartida(cfg);
+    this.rede.enviar({ t: "inicio", cfg });
+    this.novaPartida();
+    this.anunciar("", `${this.adversarios[0].nome} x ${this.adversarios[1].nome} | ${local}`);
+  }
+  // ---------- Multiplayer ----------
+  pedirRede(acao, codigo) {
+    if (acao === "sair") return this.rede.fechar();
+    this.som.ligado = this.opcoes.som === 1;
+    this.som.iniciar(); // o toque no botão libera o áudio
+    const limpo = String(codigo || "").trim().toUpperCase();
+    if (acao === "entrar" && !/^[A-Z0-9]{5}$/.test(limpo)) return this.menu.avisar("Digite o código de 5 caracteres.");
+    this.menu.avisar("Conectando...");
+    const tarefa = acao === "criar" ? this.rede.criar() : this.rede.entrar(limpo);
+    tarefa.catch(() => { this.rede.fechar(); this.menu.avisar("Sem acesso ao serviço de salas. Confira a internet."); });
+  }
+  conectado() {
+    if (this.rede.papel !== "convidado") return;
+    this.menu.avisar("Conectado! Aguardando o anfitrião...");
+    this.rede.enviar({ t: "oi", time: this.opcoes.time });
+  }
+  receber(m) {
+    if (this.rede.papel === "host") {
+      if (m.t === "oi") { this.timeConvidado = indice(m.time, TIMES.length); this.comecar(); }
+      else if (m.t === "in") this.remoto.receber(m);
+      return;
+    }
+    if (m.t === "s") this.estado = m;
+    else if (m.t === "inicio" && m.cfg) {
+      const c = m.cfg;
+      this.gols = { voce: 0, rival: 0 };
+      this.prepararPartida({
+        online: true, casa: indice(c.casa, TIMES.length), fora: indice(c.fora, TIMES.length),
+        cenario: indice(c.cenario, TEMAS.length), horario: indice(c.horario, HORARIOS.length),
+        chuva: c.chuva === true, duracao: numero(c.duracao, 30, 600)
+      });
+      this.limparCena();
+      this.pausar(false);
+      this.fase = "parada";
+      this.ui.denovo.style.display = "none";
+    }
+  }
+  /** Anfitrião: foto do jogo, 20 vezes por segundo. */
+  fotografar() {
+    const jogadores = [...this.time.jogadores, ...this.rivais.jogadores];
+    const b = this.bola.pos, v = this.bola.vel, nuvem = this.efeitos.nuvem;
+    const foto = {
+      t: "s", f: this.fase, pa: this.pausado, g: [this.gols.voce, this.gols.rival],
+      rl: [this.relogio.tempo, arredondar(this.relogio.seg)], cl: Math.round(this.clima.valor),
+      b: [b.x, b.y, b.z, v.x, v.y, v.z].map(arredondar),
+      j: jogadores.map(j => [arredondar(j.malha.position.x), arredondar(j.malha.position.z),
+        arredondar(j.frente.x), arredondar(j.frente.z), j.animChute > 0 ? 1 : 0,
+        j.comemora ? 12 : j.caido > 0 ? 11 : j.carrinho > 0 ? 10 : 0, j.malha.visible === false ? 0 : 1]),
+      gk: this.goleiros.map(g => [arredondar(g.malha.position.z), arredondar(g.malha.rotation.z)]),
+      a: [this.time.jogadores.indexOf(this.time.ativo), this.humano2.jogadores.indexOf(this.humano2.ativo)],
+      c: [arredondar(this.time.ativo.carga), arredondar(this.humano2.ativo.carga)],
+      tx: [this.ui.aviso.textContent, this.ui.info.textContent],
+      nv: nuvem.visible ? [nuvem.position.x, nuvem.position.z] : null,
+      ev: this.eventos.splice(0)
+    };
+    this.rede.enviar(foto);
+  }
+  /** Convidado: manda os comandos e segue a foto recebida, suavizando o movimento. */
+  seguir(dt) {
+    const d = this.entrada.direcao;
+    if (this.entrada.consumirPasse()) this.pedidos.passes++;
+    if (this.entrada.consumirCarrinho()) this.pedidos.carrinhos++;
+    this.envio += dt;
+    if (this.envio >= 1 / 30) {
+      this.envio = 0;
+      const livre = !this.pausado;
+      this.rede.enviar({ t: "in", x: livre ? arredondar(d.x) : 0, z: livre ? arredondar(d.z) : 0,
+        r: livre && this.entrada.correndo, k: livre && this.entrada.chute, p: this.pedidos.passes, c: this.pedidos.carrinhos });
+    }
+    const e = this.estado;
+    if (!e || !Array.isArray(e.j) || !Array.isArray(e.b)) return;
+    const k = Math.min(1, dt * 18);
+    const seguirPonto = (atual, alvo) => Math.abs(alvo - atual) > 4 ? alvo : atual + (alvo - atual) * k;
+    const [x, y, z, vx, vy, vz] = e.b.map(n => numero(n, -100, 100));
+    const bola = this.bola;
+    bola.pos.set(seguirPonto(bola.pos.x, x), seguirPonto(bola.pos.y, y), seguirPonto(bola.pos.z, z));
+    bola.vel.set(vx, vy, vz);
+    bola.malha.material.rotation -= (vx + vz * 0.6) * dt / (CFG.raioBola * 2);
+    [...this.time.jogadores, ...this.rivais.jogadores].forEach((j, i) => {
+      const [px, pz, fx, fz, chute, pose, visivel] = e.j[i] || [];
+      const p = j.malha.position;
+      p.set(seguirPonto(p.x, numero(px, -40, 40)), 0, seguirPonto(p.z, numero(pz, -30, 30)));
+      j.frente.set(numero(fx, -1, 1), 0, numero(fz, -1, 1));
+      j.animChute = chute ? 0.2 : 0;
+      j.comemora = pose === 12;
+      j.caido = pose === 11 ? 1 : 0;
+      j.carrinho = pose === 10 ? 1 : 0;
+      j.malha.visible = visivel === 1;
+      if (j.carrinho) this.efeitos.poeira(p.x - j.frente.x, p.z - j.frente.z);
+    });
+    this.goleiros.forEach((g, i) => {
+      const [gz, rz] = (e.gk && e.gk[i]) || [];
+      g.malha.position.z = seguirPonto(g.malha.position.z, numero(gz, -10, 10));
+      g.malha.rotation.z = numero(rz, -2, 2);
+    });
+    [this.time, this.humano2].forEach((time, i) => {
+      time.ativo = time.jogadores[indice(e.a && e.a[i], 4)];
+      time.ativo.carga = numero(e.c && e.c[i], 0, 1);
+      time.marcar();
+    });
+    this.gols = { voce: indice(e.g && e.g[0], 100), rival: indice(e.g && e.g[1], 100) };
+    this.relogio.tempo = e.rl && e.rl[0] === 2 ? 2 : 1;
+    this.relogio.seg = numero(e.rl && e.rl[1], 0, 600);
+    this.clima.valor = numero(e.cl, 0, 100);
+    this.efeitos.nuvem.visible = Array.isArray(e.nv);
+    if (e.nv) this.efeitos.nuvem.position.set(numero(e.nv[0], -40, 40), 2.4, numero(e.nv[1], -30, 30));
+    this.fase = ["jogando", "parada", "gol", "falta", "briga", "intervalo", "fim"].includes(e.f) ? e.f : "jogando";
+    this.ui.aviso.textContent = String((e.tx && e.tx[0]) || "").slice(0, 40);
+    this.ui.info.textContent = e.pa ? "Pausado pelo anfitrião" : String((e.tx && e.tx[1]) || "").slice(0, 120);
+    if (this.fase === "fim") { // o resultado é visto do seu lado
+      const { voce, rival } = this.gols;
+      this.ui.aviso.textContent = rival > voce ? "Vitória!" : rival < voce ? "Derrota" : "Empate";
+    }
+    this.ui.denovo.style.display = this.fase === "fim" ? "block" : "none";
+    (Array.isArray(e.ev) ? e.ev.splice(0) : []).forEach(([nome, arg]) => {
+      if (!SONS.includes(nome)) return;
+      this.som[nome](typeof arg === "number" ? numero(arg, 1, 3) : arg === true);
+      if (nome === "trave" || (nome === "vibrar" && arg === true)) this.cinegrafista.tremer(0.7);
+    });
+  }
+  /** O time que este aparelho comanda. */
+  get meu() { return this.rede.papel === "convidado" ? this.humano2 : this.time; }
+  pausar(sim) {
+    if (sim && (this.fase === "menu" || this.fase === "fim")) return;
+    const mudou = sim !== this.pausado;
+    this.pausado = sim;
+    this.botaoPausa.textContent = sim ? "Continuar" : "Pausar";
+    document.getElementById("telaPausa").style.display = sim ? "flex" : "none";
+    if (!mudou) return;
+    this.entrada.limpar();
+    this.entrada.consumirPasse();
+    this.som.torcida(sim ? 0 : 0.07);
+    this.som.chuva(!sim && this.chuva.ativa ? 0.09 : 0);
+  }
+  novaPartida() {
+    this.gols = { voce: 0, rival: 0 };
+    this.clima.reiniciar();
+    this.relogio.reiniciar();
+    this.ui.denovo.style.display = "none";
+    this.saida("casa");
+  }
+  anunciar(titulo, detalhe = "", duracao = 0) {
+    this.ui.aviso.textContent = titulo;
+    this.ui.info.textContent = detalhe;
+    this.tempoAviso = duracao;
+  }
+  saida(lado) {
+    this.time.reiniciar();
+    this.rivais.reiniciar();
+    this.goleiros.forEach(g => g.reiniciar());
+    this.reposicao(lado, 0, 0, "Saída de bola");
+    this.som.apito();
+  }
+  /** Para o jogo e entrega a bola a um jogador do lado indicado. */
+  reposicao(lado, x, z, nome) {
+    const daCasa = lado === "casa";
+    const grupo = daCasa ? this.time.jogadores : this.rivais.jogadores;
+    const outros = daCasa ? this.rivais.jogadores : this.time.jogadores;
+    this.bola.reiniciar();
+    this.bola.pos.set(x, CFG.raioBola, z);
+    this.posse.reiniciar();
+    this.posse.ultimoToque = lado;
+    [...grupo, ...outros].forEach(j => { j.carga = 0; j.temBola = false; j.atordoado = 0; });
+
+    const dist = j => Math.hypot(j.malha.position.x - x, j.malha.position.z - z);
+    const cobrador = [...grupo].sort((a, b) => dist(a) - dist(b))[0];
+    // Começa virado para dentro do campo (na saída, para o ataque)
+    const olhar = new THREE.Vector3(x === 0 ? (daCasa ? 1 : -1) : -Math.sign(x), 0,
+      Math.abs(z) > CFG.golLarg ? -Math.sign(z) : 0).normalize();
+    cobrador.frente.copy(olhar);
+    cobrador.malha.rotation.y = Math.atan2(olhar.x, olhar.z);
+    cobrador.malha.position.set(x - olhar.x, 0, z - olhar.z);
+    this.afastar(outros, x, z, 6);
+
+    const humano = this.humano(lado);
+    if (humano) {
+      humano.time.ativo = cobrador;
+      humano.time.esperaPasse = 0;
+      humano.time.marcar();
+    }
+    this.cobranca = { lado, cobrador, espera: 1.2, armado: false, nome };
+    [this.entrada, this.remoto].forEach(e => { e.consumirPasse(); e.consumirCarrinho(); });
+    this.limparCena();
+    this.fase = "parada";
+    const online = this.rivais === this.humano2;
+    this.anunciar("", online ? `${nome}: ${this.adversarios[daCasa ? 0 : 1].nome}` : daCasa ? `${nome}: chute ou passe` : `${nome} do rival`);
+  }
+  /** Desfaz confusão, comemoração e quedas. */
+  limparCena() {
+    this.efeitos.nuvem.visible = false;
+    this.cenario.festejar(null);
+    [...this.time.jogadores, ...this.rivais.jogadores].forEach(j => { j.levantar(); j.malha.visible = true; });
+  }
+  frase(tipo) { return FRASES[tipo][Math.floor(Math.random() * FRASES[tipo].length)]; }
+  apitarCarrinhos() {
+    const lance = julgarCarrinhos(this.time.jogadores, this.rivais.jogadores, this.bola);
+    if (!lance) return;
+    this.posse.ultimoToque = lance.lado;
+    this.clima.somar(lance.falta);
+    this.som.chute();
+    const vitima = lance.lado === "casa" ? "fora" : "casa";
+    const { x, z } = this.bola.pos;
+    const local = [THREE.MathUtils.clamp(x, -CFG.meioComp + 2, CFG.meioComp - 2),
+      THREE.MathUtils.clamp(z, -CFG.meiaLarg + 2, CFG.meiaLarg - 2)];
+    if (this.clima.estourou) { this.comecarBriga(vitima, local); return; }
+    this.anunciar(this.frase(lance.falta ? "falta" : "limpo"), "", 1.2);
+    if (!lance.falta) return;
+    this.som.apito();
+    this.falta = { lado: vitima, local };
+    this.fase = "falta";
+    this.pausa = 1.1;
+  }
+  comecarBriga(vitima, local) {
+    this.falta = { lado: vitima, local };
+    this.fase = "briga";
+    this.pausa = 4.5;
+    this.efeitos.nuvem.position.set(local[0], 2.4, local[1]);
+    this.efeitos.nuvem.visible = true;
+    this.anunciar("CONFUSÃO!", "Fecharam o tempo! Deixa disso, pessoal!");
+    this.som.apito(3);
+    this.som.vibrar();
+  }
+  brigar(dt) {
+    const ponto = { x: this.falta.local[0], z: this.falta.local[1] };
+    [...this.time.jogadores, ...this.rivais.jogadores].forEach(j => {
+      j.levantar(); j.atordoado = 0;
+      if (distancia(j, ponto) < 2.2) j.malha.visible = false; // sumiu na poeira
+      else j.mover(dt, { ...intencaoPara(j, ponto), correndo: true });
+    });
+    if ((this.pausa -= dt) > 0) return;
+    this.clima.reiniciar();
+    this.cobrarFalta();
+  }
+  cobrarFalta() {
+    const { lado, local } = this.falta;
+    this.reposicao(lado, local[0], local[1], "Falta");
+  }
+  afastar(jogadores, x, z, raio) {
+    jogadores.forEach(j => {
+      const p = j.malha.position;
+      if (Math.hypot(p.x - x, p.z - z) >= raio) return;
+      const ang = Math.atan2(-z, -x || 1) + (Math.random() - 0.5); // em direção ao centro
+      p.set(x + Math.cos(ang) * raio, 0, z + Math.sin(ang) * raio);
+    });
+  }
+  /** Quem comanda o lado: pessoa (time e comandos) ou null para o computador. */
+  humano(lado) {
+    if (lado === "casa") return { time: this.time, entrada: this.entrada };
+    return this.rivais === this.humano2 ? { time: this.humano2, entrada: this.remoto } : null;
+  }
+  cobrar(dt) {
+    const { lado, cobrador } = this.cobranca;
+    const humano = this.humano(lado);
+    // Fora da saída de bola, o time se posiciona para receber
+    const naSaida = this.bola.pos.x === 0 && this.bola.pos.z === 0;
+    if (humano && !naSaida) humano.time.posicionar(dt, this.bola, cobrador);
+    if (humano) this.cobrarUsuario(dt, cobrador, humano);
+    else this.cobrarRival(dt, cobrador);
+    if (Math.hypot(this.bola.vel.x, this.bola.vel.z) > 0) {
+      this.fase = "jogando";
+      this.anunciar("");
+    }
+  }
+  cobrarUsuario(dt, cobrador, { time, entrada }) {
+    const d = entrada.direcao, b = this.bola.pos;
+    // Não deixa mirar para fora do campo
+    const x = Math.abs(b.x) > CFG.meioComp - 1 && d.x * b.x > 0 ? 0 : d.x;
+    const z = Math.abs(b.z) > CFG.meiaLarg - 1 && d.z * b.z > 0 ? 0 : d.z;
+    if (Math.hypot(x, z) > 0.2) {
+      cobrador.frente.set(x, 0, z).normalize();
+      cobrador.malha.rotation.y = Math.atan2(x, z);
+    }
+    // Ignora um botão que já estava apertado antes da parada
+    if (!entrada.chute) this.cobranca.armado = true;
+    if (entrada.consumirPasse()) time.passar(this.bola);
+    else if (this.cobranca.armado) cobrador.chutar(dt, entrada, this.bola);
+  }
+  cobrarRival(dt, cobrador) {
+    if ((this.cobranca.espera -= dt) > 0) return;
+    const colega = [...this.rivais.jogadores].reverse().find(j => j !== cobrador);
+    lancar(this.bola, colega.malha.position);
+    this.bola.bloqueio = 0.3;
+  }
+  simular(dt) {
+    if (this.fase === "menu" || this.pausado) return;
+    if (this.tempoAviso > 0 && (this.tempoAviso -= dt) <= 0) this.ui.aviso.textContent = "";
+    if (this.fase === "fim") return;
+    if (this.fase === "intervalo") {
+      if ((this.pausa -= dt) <= 0) { this.relogio.segundoTempo(); this.saida("fora"); }
+      return;
+    }
+    if (this.fase === "gol") {
+      this.bola.atualizar(dt);
+      this.segurarNaRede();
+      if ((this.pausa -= dt) <= 0) this.saida(this.quemSai);
+      return;
+    }
+    if (this.fase === "briga") { this.brigar(dt); return; }
+    if (this.fase === "falta") {
+      if ((this.pausa -= dt) <= 0) this.cobrarFalta();
+      return;
+    }
+    this.relogio.avancar(dt);
+    if (this.relogio.acabouTempo) { this.encerrarTempo(); return; }
+    const antes = Math.hypot(this.bola.vel.x, this.bola.vel.z);
+    if (this.fase === "parada") this.cobrar(dt);
+    else this.jogar(dt);
+    const ganho = Math.hypot(this.bola.vel.x, this.bola.vel.z) - antes;
+    if (ganho > 8) {
+      this.som.chute(this.chuva.ativa);
+      if (ganho > 18) this.cinegrafista.tremer(0.35);
+    }
+    if (this.bola.quicou) this.som.quique(this.chuva.ativa);
+    if (this.bola.bateuTrave) { this.som.trave(); this.cinegrafista.tremer(0.7); }
+    this.bola.quicou = this.bola.bateuTrave = false;
+  }
+  jogar(dt) {
+    this.bola.atualizar(dt);
+    this.posse.atualizar(dt, this.bola, this.time.jogadores, this.rivais.jogadores);
+    this.clima.esfriar(dt);
+    this.comandar(dt, this.humano("casa"), this.rivais);
+    const visitante = this.humano("fora");
+    if (visitante) this.comandar(dt, visitante, this.time);
+    else this.cpu.atualizar(dt, this.bola, this.time.jogadores);
+    [...this.time.jogadores, ...this.rivais.jogadores].forEach(j => {
+      if (j.carrinho > 0) this.efeitos.poeira(j.malha.position.x - j.frente.x, j.malha.position.z - j.frente.z);
+    });
+    separar([...this.time.jogadores, ...this.rivais.jogadores]);
+    this.goleiros.forEach(g => {
+      if (!g.atualizar(dt, this.bola)) return;
+      this.posse.ultimoToque = g.lado === 1 ? "fora" : "casa";
+      if (g.lado === 1) this.dificuldade.registrar("chuteNoGol");
+      this.anunciar(this.frase("defesa"), "", 1);
+      this.som.vibrar();
+    });
+    this.bola.baterNasTraves();
+    this.apitarCarrinhos();
+    if (this.fase === "jogando") this.verificarLimites();
+  }
+  comandar(dt, { time, entrada }, adversario) {
+    if (entrada.consumirCarrinho() && !time.ativo.temBola) time.ativo.darCarrinho();
+    time.trocarSeLonge(dt, this.bola, adversario.jogadores.some(j => j.temBola));
+    time.atualizar(dt, entrada, this.bola);
+  }
+  /** Gol, lateral, escanteio ou tiro de meta. */
+  verificarLimites() {
+    const { x, y, z } = this.bola.pos;
+    const { meioComp: C, meiaLarg: L, golLarg: G, golAlt: A } = CFG;
+    const adversario = this.posse.ultimoToque === "casa" ? "fora" : "casa";
+    if (Math.abs(x) > C) {
+      const s = Math.sign(x);
+      if (Math.abs(z) < G / 2 && y < A) { this.marcarGol(s > 0 ? "voce" : "rival"); return; }
+      const defensor = s > 0 ? "fora" : "casa";
+      if (this.posse.ultimoToque === defensor) {
+        this.reposicao(adversario, s * (C - 0.5), (Math.sign(z) || 1) * (L - 0.5), "Escanteio");
+      } else {
+        this.reposicao(defensor, s * (C - 6), 0, "Tiro de meta");
+      }
+    } else if (Math.abs(z) > L) {
+      this.reposicao(adversario, THREE.MathUtils.clamp(x, -C + 1, C - 1), Math.sign(z) * (L - 0.2), "Lateral");
+    }
+  }
+  segurarNaRede() {
+    const { pos, vel } = this.bola;
+    const fundo = CFG.meioComp + 2 - CFG.raioBola;
+    if (Math.abs(pos.x) > fundo) { pos.x = Math.sign(pos.x) * fundo; vel.set(0, 0, 0); }
+    const lado = CFG.golLarg / 2 - CFG.raioBola;
+    if (Math.abs(pos.z) > lado) { pos.z = Math.sign(pos.z) * lado; vel.z = 0; }
+  }
+  marcarGol(quem) {
+    this.gols[quem]++;
+    this.dificuldade.registrar(quem === "voce" ? "gol" : "golSofrido");
+    this.quemSai = quem === "voce" ? "fora" : "casa";
+    this.time.ativo.carga = 0;
+    this.fase = "gol";
+    this.pausa = 2;
+    this.anunciar(this.frase("gol"));
+    (quem === "voce" ? this.time : this.rivais).jogadores.forEach(j => { j.comemora = true; j.carrinho = 0; j.caido = 0; });
+    this.som.apito();
+    this.som.rede();
+    this.som.vibrar(true);
+    this.cinegrafista.tremer(0.8);
+  }
+  encerrarTempo() {
+    [...this.time.jogadores, ...this.rivais.jogadores].forEach(j => j.carga = 0);
+    if (this.relogio.tempo === 1) {
+      this.fase = "intervalo";
+      this.pausa = 3;
+      this.anunciar("Intervalo");
+      this.som.apito(2);
+      return;
+    }
+    this.fase = "fim";
+    const { voce, rival } = this.gols;
+    const resultado = voce > rival ? "Vitória!" : voce < rival ? "Derrota" : "Empate";
+    this.anunciar(resultado, `${this.adversarios[0].nome} ${voce} x ${rival} ${this.adversarios[1].nome}`);
+    this.ui.denovo.style.display = "block";
+    this.som.apito(3);
+    this.som.torcida(0);
+  }
+  mostrarPlacar() {
+    const escrever = (id, texto) => {
+      const el = document.getElementById(id);
+      if (el.textContent !== texto) el.textContent = texto;
+    };
+    escrever("golsCasa", String(this.gols.voce));
+    escrever("golsFora", String(this.gols.rival));
+    escrever("periodo", `${this.relogio.tempo}ºT`);
+    escrever("minutos", this.relogio.texto);
+    const resto = 360 * (1 - this.relogio.seg / this.relogio.duracao);
+    document.getElementById("pizza").style.background = `conic-gradient(#ffd23f ${resto}deg, #333 0)`;
+    document.querySelector("#nivel i").style.width = `${10 + this.dificuldade.nivel * 90}%`;
+  }
+  atualizarCamera(dt) {
+    this.cinegrafista.atualizar(dt, this.bola, this.fase === "gol");
+    const { x, z } = this.cinegrafista.foco;
+    this.chuva.atualizar(this.pausado ? 0 : dt, x, z);
+  }
+  /** Levanta poeira de quem corre, dá carrinho e da bola no chão. */
+  levantarPoeira(dt) {
+    this.poeira.atualizar(dt);
+    if (dt <= 0) return;
+    this.atletas.forEach(a => {
+      const p = a.malha.position, antes = this.rastro.get(a) || { x: p.x, z: p.z, andou: 0 };
+      const passo = Math.hypot(p.x - antes.x, p.z - antes.z);
+      let andou = passo < 2 ? antes.andou + passo : 0; // ignora reposições
+      if (a.carrinho > 0) this.poeira.emitir(p.x, p.z, 2, 1.5);
+      else if (andou > 1.1) { this.poeira.emitir(p.x, p.z, 2); andou = 0; }
+      this.rastro.set(a, { x: p.x, z: p.z, andou });
+    });
+    const { pos, vel } = this.bola;
+    const rapidez = Math.hypot(vel.x, vel.z), baixa = pos.y < 0.7;
+    const bateu = baixa && this.quedaBola < -3 && vel.y >= 0;
+    if (bateu) this.poeira.emitir(pos.x, pos.z, 8, 1.2);
+    else if (baixa && rapidez - (this.rapidezBola || 0) > 8) this.poeira.emitir(pos.x, pos.z, 10, 1.4); // chute
+    else if (baixa && rapidez > 9 && Math.random() < dt * 20) this.poeira.emitir(pos.x, pos.z, 1, 0.8);
+    this.quedaBola = vel.y;
+    this.rapidezBola = rapidez;
+  }
+  animarAtletas(dt) {
+    this.levantarPoeira(dt);
+    [...this.time.jogadores, ...this.rivais.jogadores].forEach(j =>
+      j.aparencia.atualizar(dt, j.malha.position, j.frente, j.animChute > 0, 0,
+        j.comemora ? 12 : j.caido > 0 ? 11 : j.carrinho > 0 ? 10 : null));
+    this.efeitos.atualizar(dt);
+    this.atletas.forEach(a => a.aparencia.silhueta.visible = a.malha.visible !== false);
+    if (this.fase === "gol") this.cenario.festejar(this.efeitos.tempo);
+    document.querySelector("#clima i").style.width = `${this.clima.valor}%`;
+    this.goleiros.forEach(g =>
+      g.aparencia.atualizar(dt, g.malha.position, { x: -g.lado, z: 0 }, false, g.malha.rotation.z * g.lado * -1.3));
+    const p = this.meu.ativo.malha.position;
+    this.p1.position.set(p.x, 4.7, p.z);
+  }
+  loop(agora) {
+    const dt = this.anterior === null ? 0 : Math.min((agora - this.anterior) / 1000, 0.1);
+    this.anterior = agora;
+    const convidado = this.rede.papel === "convidado";
+    if (convidado && this.fase !== "menu") this.seguir(dt);
+    this.acumulado = convidado ? 0 : this.acumulado + dt;
+    while (this.acumulado >= CFG.passo) { // física igual em 60 Hz ou 144 Hz
+      this.simular(CFG.passo);
+      this.acumulado -= CFG.passo;
+    }
+    this.atualizarCamera(dt);
+    this.mostrarPlacar();
+    this.ui.forca.style.width = `${this.meu.ativo.carga * 100}%`;
+    if (this.rede.papel === "host" && this.fase !== "menu" && (this.envio += dt) >= 0.05) {
+      this.envio = 0;
+      this.fotografar();
+    }
+    this.animarAtletas(this.pausado ? 0 : dt);
+    this.sombraBola.position.set(this.bola.pos.x, 0.05, this.bola.pos.z);
+    const k = 1.3 / (1 + Math.max(0, this.bola.pos.y - CFG.raioBola) * 0.25); // bola alta, sombra menor
+    this.sombraBola.scale.set(k, k * 0.55, 1);
+    this.radar.desenhar(this.time.jogadores, this.rivais.jogadores, this.bola, this.meu.ativo);
+    this.tela.renderizar(this.cena, this.camera);
+    requestAnimationFrame(t => this.loop(t));
+  }
+}
+
+// Reforço para navegadores que ignoram o CSS (passive:false permite cancelar o gesto)
+document.addEventListener("touchmove", e => {
+  if (!e.target.closest("#menu, #telaPausa")) e.preventDefault();
+}, { passive: false });
+
+// Se algo falhar ao abrir, o motivo aparece na tela em vez de ficar tudo preto
+try {
+  new Partida();
+} catch (erro) {
+  console.error(erro);
+  document.getElementById("aviso").style.cssText = "font-size:15px;padding:16px";
+  document.getElementById("aviso").textContent = `Não foi possível abrir o jogo: ${erro.message}`;
+}
+</script>
+</body>
+</html>
