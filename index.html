@@ -130,6 +130,8 @@
   #menu .vitrine b { max-width:150px; }
   #menu .arquivo { flex:1; display:flex; align-items:center; justify-content:center; font:bold 14px "Trebuchet MS",sans-serif; background:#ffffff14; border:2px solid #ffffff40; border-radius:6px; padding:9px; cursor:pointer; }
   #menu .voz { flex:0 0 auto; width:min(280px,100%); }
+  #menu button:focus, #telaPausa button:focus { outline:3px solid #fff; outline-offset:2px; box-shadow:0 0 16px var(--destaque); }
+  .com-controle #base, .com-controle #chute, .com-controle #passe, .com-controle #carrinho { opacity:.3; }
 </style>
 </head>
 <body>
@@ -181,6 +183,38 @@ const CFG = Object.freeze({
 });
 
 /** Lê teclado e toque e entrega uma intenção única ao jogo. */
+/** Controle Bluetooth pela Gamepad API (botões no padrão PlayStation/Xbox). */
+class Controle {
+  constructor() {
+    this.eixo = { x: 0, z: 0 };
+    this.correr = this.chute = false;
+    this.antes = [];
+    this.conectado = false;
+  }
+  /** Lê o controle uma vez por quadro. Retorna os botões recém-apertados. */
+  ler() {
+    const lista = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pad = Array.from(lista || []).find(p => p && p.connected);
+    this.conectado = !!pad;
+    if (!pad) {
+      this.eixo = { x: 0, z: 0 };
+      this.correr = this.chute = false;
+      this.antes = [];
+      return [];
+    }
+    const apertado = i => !!(pad.buttons[i] && pad.buttons[i].pressed);
+    const zona = v => Math.abs(v || 0) < 0.22 ? 0 : v; // folga do analógico
+    const x = zona(pad.axes[0]) + apertado(15) - apertado(14), z = zona(pad.axes[1]) + apertado(13) - apertado(12);
+    const n = Math.max(1, Math.hypot(x, z));
+    this.eixo = { x: x / n, z: z / n };
+    this.correr = apertado(5) || apertado(7);
+    this.chute = apertado(2);
+    const novos = pad.buttons.map((_, i) => i).filter(i => apertado(i) && !this.antes[i]);
+    this.antes = pad.buttons.map((_, i) => apertado(i));
+    return novos;
+  }
+}
+
 class Entrada {
   constructor(base, pino, botao) {
     this.teclas = new Set();
@@ -189,6 +223,7 @@ class Entrada {
 
     this.carrinhoPedido = this.passePedido = false;
     this.pulso = false; // guarda um toque mais rápido que um quadro
+    this.controle = new Controle();
     Entrada.ligarBotao(document.getElementById("carrinho"), () => this.carrinhoPedido = true);
     Entrada.ligarBotao(document.getElementById("passe"), () => this.passePedido = true);
 
@@ -252,14 +287,14 @@ class Entrada {
     return (pos.some(k => this.teclas.has(k)) ? 1 : 0) - (neg.some(k => this.teclas.has(k)) ? 1 : 0);
   }
   get direcao() {
-    let x = this.eixo(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]) + this.toque.x;
-    let z = this.eixo(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]) + this.toque.z;
+    let x = this.eixo(["KeyA", "ArrowLeft"], ["KeyD", "ArrowRight"]) + this.toque.x + this.controle.eixo.x;
+    let z = this.eixo(["KeyW", "ArrowUp"], ["KeyS", "ArrowDown"]) + this.toque.z + this.controle.eixo.z;
     const n = Math.max(1, Math.hypot(x, z));
     return { x: x / n, z: z / n };
   }
   get correndo() {
     return this.teclas.has("ShiftLeft") || this.teclas.has("ShiftRight") ||
-      Math.hypot(this.toque.x, this.toque.z) > 0.95;
+      Math.hypot(this.toque.x, this.toque.z) > 0.95 || this.controle.correr;
   }
   /** O passe vale uma única vez por toque. */
   consumirPasse() {
@@ -272,7 +307,7 @@ class Entrada {
     this.carrinhoPedido = false;
     return pedido;
   }
-  get chute() { return this.chutando.tecla || this.chutando.botao || this.pulso; }
+  get chute() { return this.chutando.tecla || this.chutando.botao || this.controle.chute || this.pulso; }
   fimDoPasso() { this.pulso = false; }
 }
 
@@ -547,64 +582,229 @@ function texturaPixel(largura, altura, desenhar) {
   return textura;
 }
 
-/** Sprite animado. As texturas são criadas uma vez por uniforme. */
+/** Atleta 3D com formas lisas e proporções de gente, no estilo dos jogos de PS2.
+ *  Geometrias e materiais são compartilhados entre os bonecos para pesar pouco. */
 class Aparencia {
-  static cache = new Map();
-  static quadros(uniforme) {
-    const chave = JSON.stringify(uniforme);
-    if (!this.cache.has(chave)) {
-      const sombra = "#" + [1, 3, 5].map(i =>
-        Math.round(parseInt(uniforme.camisa.slice(i, i + 2), 16) * 0.62).toString(16).padStart(2, "0")).join("");
-      const cores = { ...uniforme, camisaSombra: sombra };
-      const conjunto = {};
-      for (const [nome, vista, espelho] of [["direita", "lado", false], ["esquerda", "lado", true], ["frente", "frente"], ["costas", "costas"]]) {
-        conjunto[nome] = Array.from({ length: 13 }, (_, i) => i).map(q => texturaPixel(48, 64, g => {
-          if (espelho) { g.translate(48, 0); g.scale(-1, 1); }
-          const paleta = desenharAtleta(g, cores, vista, q);
-          endurecer(g, 48, 64, paleta);
-        }));
-      }
-      this.cache.set(chave, conjunto);
+  static geometrias = null;
+  static materiais = new Map();
+  static silhuetaPadrao = null;
+
+  /** Sólido de revolução a partir de um perfil [raio, altura]: dá volume de músculo e tecido. */
+  static perfil(pontos, lados = 14) {
+    return new THREE.LatheGeometry(pontos.map(([r, y]) => new THREE.Vector2(r, y)), lados);
+  }
+  static geo() {
+    if (!this.geometrias) {
+      const p = (pontos, lados) => this.perfil(pontos, lados);
+      this.geometrias = {
+        // Perfis de baixo para cima, medidos a partir da articulação
+        tronco: p([[0.3, 0], [0.275, 0.16], [0.28, 0.32], [0.33, 0.48], [0.39, 0.64], [0.44, 0.8], [0.455, 0.96], [0.36, 1.12], [0.12, 1.24]], 20),
+        quadril: p([[0.01, -0.2], [0.27, -0.16], [0.335, 0.01], [0.305, 0.12]], 18),
+        calcao: p([[0.228, -0.52], [0.23, -0.32], [0.222, -0.14], [0.18, 0.06]]),
+        coxa: p([[0.01, -0.95], [0.108, -0.9], [0.128, -0.68], [0.17, -0.34], [0.175, -0.08], [0.11, 0.05]]),
+        panturrilha: p([[0.01, -0.3], [0.108, -0.2], [0.11, -0.05], [0.104, 0.04]]),
+        meiao: p([[0.072, -0.9], [0.078, -0.74], [0.12, -0.45], [0.142, -0.28], [0.122, -0.14], [0.01, -0.13]]),
+        manga: p([[0.108, -0.34], [0.128, -0.2], [0.15, -0.02], [0.125, 0.08], [0.01, 0.13]], 12),
+        braco: p([[0.01, -0.66], [0.078, -0.62], [0.095, -0.42], [0.105, -0.25]], 10),
+        antebraco: p([[0.052, -0.54], [0.07, -0.36], [0.093, -0.14], [0.08, 0.03], [0.01, 0.06]], 10),
+        pescoco: p([[0.115, -0.04], [0.095, 0.12], [0.1, 0.24]], 12),
+        bola: new THREE.SphereGeometry(1, 16, 12), detalhe: new THREE.SphereGeometry(1, 8, 6),
+        curto: new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+        cacheado: this.cabeleira(0.14), black: this.cabeleira(0.08)
+      };
     }
-    return this.cache.get(chave);
+    return this.geometrias;
   }
-  vestir(uniforme) {
-    this.conjunto = Aparencia.quadros(uniforme);
-    this.material.map = this.conjunto.frente[8];
+  /** Esfera com relevo irregular: vira cabelo cacheado numa peça só. */
+  static cabeleira(relevo) {
+    const g = new THREE.SphereGeometry(1, 20, 14);
+    const p = g.attributes && g.attributes.position;
+    for (let i = 0; p && i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const k = 1 + relevo * Math.sin(x * 13 + y * 7) * Math.sin(y * 11 + z * 9) + relevo * 0.6 * Math.sin(z * 17 + x * 5);
+      p.setXYZ(i, x * k, y * k, z * k);
+    }
+    if (p) g.computeVertexNormals();
+    return g;
   }
+  static cor(valor) {
+    if (!this.materiais.has(valor)) this.materiais.set(valor, new THREE.MeshLambertMaterial({ color: new THREE.Color(valor) }));
+    return this.materiais.get(valor);
+  }
+  /** Camisa com estampa, nome e número. A textura dá a volta: frente nas bordas, costas no meio. */
+  static camisa(u, nome = "", numero = 10) {
+    const chave = ["camisa", u.camisa, u.camisa2, u.estampa, nome, numero].join("|");
+    if (!this.materiais.has(chave)) {
+      const textura = texturaPixel(512, 256, g => {
+        g.fillStyle = u.camisa; g.fillRect(0, 0, 512, 256);
+        g.fillStyle = g.strokeStyle = u.camisa2;
+        if (u.estampa === "listras") for (let x = 16; x < 512; x += 64) g.fillRect(x, 0, 30, 256);
+        if (u.estampa === "aros") for (let y = 50; y < 256; y += 70) g.fillRect(0, y, 512, 28);
+        if (u.estampa === "metade") { g.fillRect(0, 0, 128, 256); g.fillRect(256, 0, 128, 256); }
+        if (u.estampa === "faixa") {
+          g.lineWidth = 34;
+          [-128, 128, 384].forEach(x => { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 256, 256); g.stroke(); });
+        }
+        g.fillRect(0, 0, 512, 14); g.fillRect(0, 246, 512, 10); // gola e barra
+        // Nome e número com contorno, legíveis sobre qualquer estampa
+        const claro = parseInt(u.camisa.slice(1, 3), 16) * 0.3 + parseInt(u.camisa.slice(3, 5), 16) * 0.6 > 140;
+        g.textAlign = "center"; g.lineJoin = "round";
+        g.fillStyle = claro ? "#10233f" : "#ffffff"; g.strokeStyle = claro ? "#ffffff" : "#10131a";
+        const escrever = (texto, y, tamanho) => {
+          g.font = `bold ${tamanho}px sans-serif`; g.lineWidth = 6;
+          g.strokeText(texto, 256, y); g.fillText(texto, 256, y);
+        };
+        escrever(String(nome).toUpperCase().slice(0, 10), 72, 30);
+        escrever(String(numero), 174, 108);
+      });
+      textura.magFilter = THREE.LinearFilter;
+      textura.minFilter = THREE.LinearFilter;
+      this.materiais.set(chave, new THREE.MeshLambertMaterial({ map: textura }));
+    }
+    return this.materiais.get(chave);
+  }
+
   constructor(uniforme) {
-    this.conjunto = Aparencia.quadros(uniforme);
-    this.material = new THREE.SpriteMaterial({ map: this.conjunto.frente[8], alphaTest: 0.5 });
-    this.sprite = new THREE.Sprite(this.material);
-    this.sprite.center.set(0.5, 0.05);
-    this.sprite.scale.set(3.3, 4.4, 1);
-    this.silhueta = criarSilhueta(this.material.map, 3.3, 4.4, 0.05);
+    const geo = Aparencia.geo(), sortear = l => l[Math.floor(Math.random() * l.length)];
+    const pele = sortear(["#dfae84", "#c48a5e", "#a06a45", "#754630"]), cabelo = sortear(["#141010", "#24160d", "#4a2f18"]);
+    this.roupas = { camisa: [], manga: [], calcao: [], meia: [] };
+    this.uniforme = uniforme;
+    this.nome = ""; this.numero = 10;
+    const peca = (pai, forma, material, [x, y, z], escala, roupa) => {
+      const m = new THREE.Mesh(geo[forma], typeof material === "string" ? Aparencia.cor(material) : material);
+      m.position.set(x, y, z);
+      if (escala) m.scale.set(...escala);
+      pai.add(m);
+      if (roupa) this.roupas[roupa].push(m);
+      return m;
+    };
+    const junta = (pai, x, y, z = 0) => {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      pai.add(g);
+      return g;
+    };
+    const u = uniforme;
+    this.sprite = new THREE.Group(); // nome mantido: é o que vai dentro da malha do jogador
+    this.corpo = junta(this.sprite, 0, 1.98);
+    peca(this.corpo, "quadril", u.calcao, [0, 0, 0], [1, 1, 0.72], "calcao");
+    this.peito = junta(this.corpo, 0, 0.08);
+    peca(this.peito, "tronco", Aparencia.camisa(u), [0, 0, 0], [1, 1, 0.6], "camisa");
+    peca(this.peito, "pescoco", pele, [0, 1.2, 0]);
+
+    const cabeca = this.cabeca = junta(this.peito, 0, 1.6);
+    peca(cabeca, "bola", pele, [0, 0, 0], [0.2, 0.255, 0.22]);
+    peca(cabeca, "bola", pele, [0, -0.09, 0.035], [0.165, 0.15, 0.175]); // queixo
+    [-1, 1].forEach(s => {
+      peca(cabeca, "detalhe", pele, [s * 0.2, -0.01, 0], [0.035, 0.065, 0.05]);
+      peca(cabeca, "detalhe", "#1a1210", [s * 0.075, 0.015, 0.21], [0.028, 0.018, 0.015]);
+      peca(cabeca, "detalhe", cabelo, [s * 0.078, 0.062, 0.208], [0.05, 0.012, 0.018]); // sobrancelha
+    });
+    peca(cabeca, "detalhe", pele, [0, -0.04, 0.22], [0.033, 0.06, 0.04]);
+    peca(cabeca, "detalhe", "#7a3f38", [0, -0.115, 0.2], [0.06, 0.014, 0.015]);
+    const corte = sortear(["curto", "curto", "cacheado", "black", "raspado"]);
+    if (corte === "cacheado") {
+      peca(cabeca, "cacheado", cabelo, [0, 0.09, -0.06], [0.27, 0.24, 0.25]);
+      peca(cabeca, "cacheado", cabelo, [0, -0.13, -0.13], [0.23, 0.26, 0.15]);
+    } else if (corte === "black") peca(cabeca, "black", cabelo, [0, 0.13, -0.06], [0.3, 0.27, 0.28]);
+    else {
+      const m = peca(cabeca, "curto", cabelo, [0, 0.03, -0.012], corte === "raspado" ? [0.208, 0.24, 0.228] : [0.228, 0.29, 0.248]);
+      m.rotation.x = -0.28; // testa à mostra, nuca coberta
+    }
+
+    this.pernas = [-1, 1].map(lado => {
+      const coxa = junta(this.corpo, lado * 0.17, -0.06);
+      peca(coxa, "coxa", pele, [0, 0, 0]);
+      peca(coxa, "calcao", u.calcao, [lado * 0.015, 0, 0], null, "calcao");
+      const joelho = junta(coxa, 0, -0.93);
+      peca(joelho, "panturrilha", pele, [0, 0, 0]);
+      peca(joelho, "meiao", u.meia, [0, 0, -0.008], null, "meia");
+      peca(joelho, "bola", "#16171c", [0, -0.91, 0.08], [0.11, 0.085, 0.23]); // chuteira
+      peca(joelho, "detalhe", "#e8ecf2", [lado * 0.09, -0.91, 0.09], [0.025, 0.028, 0.12]);
+      return { coxa, joelho };
+    });
+    this.bracos = [-1, 1].map(lado => {
+      const ombro = junta(this.peito, lado * 0.47, 0.95);
+      peca(ombro, "manga", u.camisa, [0, 0, 0], null, "manga");
+      peca(ombro, "braco", pele, [0, 0, 0]);
+      const cotovelo = junta(ombro, 0, -0.64);
+      peca(cotovelo, "antebraco", pele, [0, 0, 0]);
+      peca(cotovelo, "detalhe", pele, [0, -0.62, 0.01], [0.055, 0.11, 0.075]);
+      return { ombro, cotovelo, lado };
+    });
+
+    if (!Aparencia.silhuetaPadrao) Aparencia.silhuetaPadrao = texturaPixel(48, 64, g =>
+      desenharAtleta(g, { ...TIMES[0], camisaSombra: TIMES[0].camisa }, "frente", 8));
+    this.silhueta = criarSilhueta(Aparencia.silhuetaPadrao, 3.3, 4.4, 0.05);
     this.anterior = null;
-    this.percurso = 0;
-    this.direcao = "frente";
+    this.percurso = this.velocidade = this.rumo = 0;
+    this.tempo = Math.random() * 6;
+    this.pose = null;
+  }
+  vestir(u) {
+    this.uniforme = u;
+    this.roupas.camisa.forEach(m => m.material = Aparencia.camisa(u, this.nome, this.numero));
+    this.roupas.manga.forEach(m => m.material = Aparencia.cor(u.camisa));
+    this.roupas.calcao.forEach(m => m.material = Aparencia.cor(u.calcao));
+    this.roupas.meia.forEach(m => m.material = Aparencia.cor(u.meia));
+  }
+  identificar(nome, numero) {
+    this.nome = nome;
+    this.numero = numero;
+    this.vestir(this.uniforme);
   }
   atualizar(dt, posicao, olhar, chutando, mergulho = 0, especial = null) {
     const a = this.anterior || { x: posicao.x, z: posicao.z };
     const dx = posicao.x - a.x, dz = posicao.z - a.z, andou = Math.hypot(dx, dz);
     this.anterior = { x: posicao.x, z: posicao.z };
-    const correndo = dt > 0 && andou < 2 && andou / dt > 0.8; // saltos grandes são reposições
-    const vx = correndo ? dx : olhar.x, vz = correndo ? dz : olhar.z;
-    if (dt > 0) this.direcao = Math.abs(vx) >= Math.abs(vz) * 0.7 ? (vx >= 0 ? "direita" : "esquerda") : (vz > 0 ? "frente" : "costas");
-    if (correndo) this.percurso += andou;
-    const quadro = chutando ? 9 : correndo ? Math.floor(this.percurso * 2.6) % 8 : 8;
-    const lateral = olhar.x >= 0 ? "direita" : "esquerda";
-    const direcao = especial === 12 ? "frente" : especial ? lateral : this.direcao;
-    this.material.map = this.conjunto[direcao][especial || quadro];
-    this.material.rotation = mergulho;
-    this.silhueta.material.map = this.material.map;
+    const valido = dt > 0 && andou < 2; // saltos grandes são reposições
+    const k = Math.min(1, dt * 16);
+    this.velocidade += ((valido ? andou / dt : 0) - this.velocidade) * Math.min(1, dt * 9);
+    if (valido) this.percurso += andou;
+    this.tempo += dt;
+    const forca = Math.min(1, this.velocidade / 7);
+
+    // Vira o corpo aos poucos para onde corre (ou olha)
+    const alvo = especial === 12 ? 0 : valido && forca > 0.15 && !especial ? Math.atan2(dx, dz) : Math.atan2(olhar.x, olhar.z);
+    this.rumo += Math.atan2(Math.sin(alvo - this.rumo), Math.cos(alvo - this.rumo)) * Math.min(1, dt * 12);
+    this.sprite.rotation.y = this.rumo - (this.malha ? this.malha.rotation.y : 0);
+
+    // Pose desejada: 0-altura 1-tombo 2-torção; pernas (coxa, joelho)×2; braços (frente, abre, cotovelo)×2
+    const f = this.percurso * 1.8, s = Math.sin(f), respira = Math.sin(this.tempo * 2.2);
+    const perna = fase => [-Math.sin(fase) * 0.8 * forca - 0.04, 0.08 + forca * (0.2 + Math.max(0, Math.cos(fase)) * 1.45)];
+    const braco = fase => [Math.sin(fase) * 0.75 * forca, 0.14 + 0.02 * respira, -0.18 - forca * 1.15];
+    let pose = [1.98 + Math.abs(Math.cos(f)) * 0.1 * forca + respira * 0.008, 0.04 + forca * 0.2, s * 0.16 * forca,
+      ...perna(f), ...perna(f + Math.PI), ...braco(f), ...braco(f + Math.PI)];
+    if (chutando) pose = [1.96, -0.12, -0.3, 0.3, 0.5, -1.3, 0.12, -0.7, 0.9, -0.5, 0.6, 0.8, -0.4];
+    if (especial === 10) pose = [0.62, -1.15, 0.2, 0.15, 1.6, -0.4, 0.05, 0.6, 1.2, -0.4, 0.4, 1.1, -0.3];
+    else if (especial === 11) pose = [0.42, -1.5, 0.1, -0.5, 1.0, -0.15, 0.15, 0.1, 1.45, -0.4, 0.2, 1.5, -0.6];
+    else if (especial === 12) pose = [1.98 + Math.abs(Math.sin(this.tempo * 8)) * 0.4, -0.08, 0,
+      -0.15, 0.3, -0.15, 0.3, 0, 2.6, -0.35, 0, 2.6, -0.35];
+
+    // Transição suave entre poses: é o que tira o ar de boneco duro
+    if (!this.pose) this.pose = pose.slice();
+    else pose.forEach((v, i) => this.pose[i] += (v - this.pose[i]) * k);
+    const q = this.pose;
+    this.corpo.position.y = q[0];
+    this.corpo.rotation.x = q[1];
+    this.peito.rotation.y = q[2];
+    this.cabeca.rotation.y = -q[2] * 0.7; // a cabeça continua olhando para a frente
+    this.cabeca.rotation.x = -q[1] * 0.6;
+    this.pernas.forEach((p, i) => { p.coxa.rotation.x = q[3 + i * 2]; p.joelho.rotation.x = q[4 + i * 2]; });
+    this.bracos.forEach((b, i) => {
+      b.ombro.rotation.x = q[7 + i * 3];
+      b.ombro.rotation.z = b.lado * q[8 + i * 3];
+      b.cotovelo.rotation.x = q[9 + i * 3];
+    });
     this.silhueta.position.set(posicao.x, 0.05, posicao.z);
   }
 }
 
-/** Monta um atleta: sprite e sombra. */
+/** Monta um atleta: modelo 3D e sombra. */
 function criarBoneco(cor) {
   const malha = new THREE.Group();
   const aparencia = new Aparencia(cor);
+  aparencia.malha = malha;
   malha.add(aparencia.sprite);
   malha.add(criarSombra(0.75));
   return { malha, aparencia };
@@ -1860,7 +2060,7 @@ class Menu {
       <button class="principal" data-ir="${this.anterior || "inicio"}">PRONTO</button>`;
   }
   inicio() {
-    return `<div class="logo"><small>COPA DOS BAIRROS · V5</small><h1>FUTEBOL<br>DE VÁRZEA</h1></div>
+    return `<div class="logo"><small>COPA DOS BAIRROS · V7</small><h1>FUTEBOL<br>DE VÁRZEA</h1></div>
       <button class="principal" data-ir="times">AMISTOSO</button>
       <button class="item" data-ir="online">JOGAR ONLINE</button>
       <button class="item" data-ir="editor">MEU TIME</button>
@@ -1914,7 +2114,8 @@ class Menu {
   }
   controles() {
     const itens = [["Mover", "Direcional | WASD"], ["Correr", "Direcional no fim | Shift"], ["Chutar", "Segure e solte | Espaço"],
-      ["Passar / trocar", "Passar | E"], ["Carrinho", "Carrinho | Q"], ["Pausar", "Pausar | P"]];
+      ["Passar / trocar", "Passar | E"], ["Carrinho", "Carrinho | Q"], ["Pausar", "Pausar | P"],
+      ["Controle", "✕/A passa · □/X chuta · ○/B carrinho · R corre · Start pausa"]];
     return `<h2>COMO JOGAR</h2><dl>${itens.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join("")}</dl>
       <button class="item" data-ir="inicio">VOLTAR</button>`;
   }
@@ -2070,7 +2271,7 @@ class Cinegrafista {
     this.foco.z += (bola.pos.z * 0.85 - this.foco.z) * suave;
     this.aproximacao += ((festa ? 1 : 0) - this.aproximacao) * Math.min(1, dt * 3);
     this.tremor = Math.max(0, this.tremor - dt * 1.6);
-    const recuo = Math.max(1, 1.25 / this.camera.aspect) * (1 - this.aproximacao * 0.28);
+    const recuo = Math.max(1, 1.25 / this.camera.aspect) * 0.85 * (1 - this.aproximacao * 0.25); // mais perto, para ver os atletas
     const sx = Math.sin(this.tempo * 61) * this.tremor * 0.5, sy = Math.sin(this.tempo * 47) * this.tremor * 0.4;
     const [alto, longe, olhar, adiante] = this.baixa ? [10.5, 24, 2.4, 2] : [12.5, 22.5, 0.5, 1];
     this.camera.position.set(this.foco.x + sx, alto * recuo + sy, this.foco.z + longe * recuo);
@@ -2867,7 +3068,7 @@ class Partida {
     this.dificuldade.nivel = cfg.online ? 0.5 : this.opcoes.nivel;
     this.escalarTimes(cfg.casa, cfg.fora);
     const elenco = [...this.time.jogadores, this.goleiros[1], ...this.rivais.jogadores, this.goleiros[0]];
-    elenco.forEach((a, i) => { a.nome = cfg.nomes[i]; a.expulso = false; a.faltas = a.carrinhosDados = 0; a.malha.visible = true; });
+    elenco.forEach((a, i) => { a.aparencia.identificar(cfg.nomes[i], [1, 2, 6, 11, 9][(i % 5 + 1) % 5]); a.nome = cfg.nomes[i]; a.expulso = false; a.faltas = a.carrinhosDados = 0; a.malha.visible = true; });
     this.expulsando = null;
     this.narrador.prepararNomes(cfg.nomes);
     this.cinegrafista.baixa = cfg.cenario < 2;
@@ -3464,12 +3665,50 @@ class Partida {
     this.chuva.linhas.geometry.setDrawRange(0, this.degrau === 1 ? 500 : 240);
     if (this.degrau === 2) this.cenario.sombras.forEach(m => m.visible = false);
   }
+  /** Aplica o controle: no jogo comanda o time; nos menus move a seleção. */
+  lerControle() {
+    const c = this.entrada.controle, novos = c.ler();
+    if (c.conectado !== this.comControle) {
+      this.comControle = c.conectado;
+      document.body.classList.toggle("com-controle", c.conectado);
+    }
+    if (!novos.length) return;
+    const menu = ["menu", "telaPausa"].map(id => document.getElementById(id)).find(el => el.style.display === "flex");
+    if (menu) return this.navegar(menu, novos);
+    if (novos.includes(9)) this.pausar(!this.pausado);
+    if (this.fase === "fim" && novos.includes(0)) return this.abrirMenu();
+    if (novos.includes(0)) this.entrada.passePedido = true;
+    if (novos.includes(1)) this.entrada.carrinhoPedido = true;
+    if (novos.includes(2)) this.entrada.pulso = true; // toque rápido no chute
+  }
+  navegar(menu, novos) {
+    const itens = [...menu.querySelectorAll("button, label.arquivo")];
+    if (!itens.length) return;
+    let i = itens.indexOf(document.activeElement);
+    if (novos.includes(13) || novos.includes(15)) i = (i + 1) % itens.length;
+    else if (novos.includes(12) || novos.includes(14)) i = (i <= 0 ? itens.length : i) - 1;
+    else if (novos.includes(9) && menu.id === "telaPausa") return this.pausar(false);
+    else if (novos.includes(1)) {
+      const voltar = menu.querySelector('[data-ir="inicio"], [data-net="sair"], #continuar');
+      if (voltar) voltar.click();
+      return;
+    } else if (novos.includes(0) && i >= 0) {
+      const texto = itens[i].dataset.ir ? null : JSON.stringify(itens[i].dataset);
+      itens[i].click();
+      // A tela é redesenhada: devolve a seleção ao mesmo botão
+      const igual = texto && [...menu.querySelectorAll("button")].find(b => JSON.stringify(b.dataset) === texto);
+      (igual || menu.querySelector("button") || menu).focus();
+      return;
+    }
+    itens[Math.max(0, i)].focus();
+  }
   loop(agora) {
     // Pede o próximo quadro antes: um erro isolado não congela o jogo
     requestAnimationFrame(t => this.loop(t));
     if (this.anterior !== null) this.ajustarQualidade((agora - this.anterior) / 1000);
     const dt = this.anterior === null ? 0 : Math.min((agora - this.anterior) / 1000, 0.1);
     this.anterior = agora;
+    this.lerControle();
     const convidado = this.rede.papel === "convidado";
     if (convidado && this.fase !== "menu") this.seguir(dt);
     this.acumulado = convidado ? 0 : this.acumulado + dt;
